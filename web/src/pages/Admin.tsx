@@ -12,9 +12,7 @@ export function Admin() {
         <VideoControls />
         <SystemSettings />
         <WLEDDevices />
-
         <EventConfig />
-
         <SystemLogs />
       </div>
     </>

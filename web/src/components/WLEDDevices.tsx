@@ -1,12 +1,12 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { getWLEDDevices, discoverWLEDDevices, setWLEDPower } from "../api";
-import type { WLEDDevice } from "../api";
+import type { WLEDDeviceInfo } from "../api";
 
 const HEARTBEAT_INTERVAL_MS = 30 * 60 * 1000;
 
 export function WLEDDevices() {
-  const [devices, setDevices] = useState<WLEDDevice[]>([]);
+  const [devices, setDevices] = useState<WLEDDeviceInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [discovering, setDiscovering] = useState(false);
   const [powering, setPowering] = useState(false);
@@ -23,6 +23,9 @@ export function WLEDDevices() {
     try {
       const data = await getWLEDDevices();
       setDevices(data.devices);
+      if (data.devices.some((d: WLEDDeviceInfo) => d.on === true)) {
+        setAllOn(true);
+      }
     } catch (err) {
       console.error("Failed to load WLED devices:", err);
     } finally {
@@ -59,7 +62,9 @@ export function WLEDDevices() {
     setPowering(true);
     setAllOn(on);
     try {
-      const results = await Promise.allSettled(devices.map((d) => setWLEDPower(d.ip, on)));
+      const results = await Promise.allSettled(
+        devices.map((d) => setWLEDPower(d.ip, on)),
+      );
       const failed = results.filter((r) => r.status === "rejected").length;
       if (failed > 0) {
         showMessage(`${failed} device${failed > 1 ? "s" : ""} didn't respond`);
@@ -71,7 +76,9 @@ export function WLEDDevices() {
 
   return (
     <div className="card">
-      <h2>💡 WLED Devices {!loading && !discovering && `(${devices.length})`}</h2>
+      <h2>
+        💡 WLED Devices {!loading && !discovering && `(${devices.length})`}
+      </h2>
 
       {loading ? (
         <p className="placeholder-text">Loading devices...</p>
@@ -90,7 +97,10 @@ export function WLEDDevices() {
 
       <div className="all-lights-row">
         <span className="all-lights-label">All Lights</span>
-        <label className="toggle-switch" title={allOn ? "Turn all off" : "Turn all on"}>
+        <label
+          className="toggle-switch"
+          title={allOn ? "Turn all off" : "Turn all on"}
+        >
           <input
             type="checkbox"
             checked={allOn}
