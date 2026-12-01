@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { getWLEDDevices, discoverWLEDDevices, setWLEDPower } from "../api";
+import { getWLEDDevices, discoverWLEDDevices, getWLEDDeviceInfo, setWLEDPower } from "../api";
 import type { WLEDDeviceInfo } from "../api";
 
 const HEARTBEAT_INTERVAL_MS = 30 * 60 * 1000;
@@ -22,10 +22,13 @@ export function WLEDDevices() {
     setLoading(true);
     try {
       const data = await getWLEDDevices();
-      setDevices(data.devices);
-      if (data.devices.some((d: WLEDDeviceInfo) => d.on === true)) {
-        setAllOn(true);
-      }
+      const infos = await Promise.allSettled(data.devices.map((d) => getWLEDDeviceInfo(d.ip)));
+      const withState: WLEDDeviceInfo[] = data.devices.map((d, i) => {
+        const result = infos[i];
+        return result.status === "fulfilled" ? result.value : { ip: d.ip, name: d.name };
+      });
+      setDevices(withState);
+      setAllOn(withState.some((d) => d.on === true));
     } catch (err) {
       console.error("Failed to load WLED devices:", err);
     } finally {
@@ -37,7 +40,16 @@ export function WLEDDevices() {
     fetchDevices();
     const interval = setInterval(() => {
       discoverWLEDDevices()
-        .then((data) => setDevices(data.devices))
+        .then((data) =>
+          Promise.allSettled(data.devices.map((d) => getWLEDDeviceInfo(d.ip))).then((infos) => {
+            const withState: WLEDDeviceInfo[] = data.devices.map((d, i) => {
+              const result = infos[i];
+              return result.status === "fulfilled" ? result.value : { ip: d.ip, name: d.name };
+            });
+            setDevices(withState);
+            setAllOn(withState.some((d) => d.on === true));
+          })
+        )
         .catch(() => {});
     }, HEARTBEAT_INTERVAL_MS);
     return () => clearInterval(interval);

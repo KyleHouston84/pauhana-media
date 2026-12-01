@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Home } from "./pages/Home";
 import { Admin } from "./pages/Admin";
 import { WLEDConfig } from "./pages/WLEDConfig";
+import { GoveeConfig } from "./pages/GoveeConfig";
 import { EventsConfig } from "./pages/EventsConfig";
 import "./App.css";
 
@@ -18,6 +19,7 @@ function App() {
           <Route path="/" element={<Home />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/admin/wled" element={<WLEDConfig />} />
+          <Route path="/admin/govee" element={<GoveeConfig />} />
           <Route path="/admin/events" element={<EventsConfig />} />
         </Routes>
 

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { getEvents, updateEvent, getWLEDDevices, getEffectLibrary } from "../api";
-import type { RuntimeEventConfig, WLEDDevice, StoredEffect, EventWLEDDeviceAssignment } from "../api";
+import { getEvents, updateEvent, getWLEDDevices, getEffectLibrary, getGoveeDevices, getGoveeEffects } from "../api";
+import type { RuntimeEventConfig, WLEDDevice, StoredEffect, EventWLEDDeviceAssignment, GoveeDevice, GoveeEffect, EventGoveeDeviceAssignment } from "../api";
 import "../App.css";
 
 const EVENT_META: Record<string, { emoji: string; label: string }> = {
@@ -14,10 +14,12 @@ interface EventCardProps {
   config: RuntimeEventConfig;
   allDevices: WLEDDevice[];
   allEffects: Record<string, StoredEffect>;
+  goveeDevices: GoveeDevice[];
+  goveeEffects: Record<string, GoveeEffect>;
   onSave: (type: string, patch: Partial<RuntimeEventConfig>) => Promise<void>;
 }
 
-function EventCard({ type, config, allDevices, allEffects, onSave }: EventCardProps) {
+function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEffects, onSave }: EventCardProps) {
   const meta = EVENT_META[type] ?? { emoji: "⚡", label: type };
 
   const [enabled, setEnabled] = useState(config.enabled);
@@ -26,6 +28,7 @@ function EventCard({ type, config, allDevices, allEffects, onSave }: EventCardPr
   const [videoSeekTime, setVideoSeekTime] = useState(config.videoSeekTime ?? "");
   const [videoSeekEnabled, setVideoSeekEnabled] = useState(config.videoSeekTime !== null);
   const [assignments, setAssignments] = useState<EventWLEDDeviceAssignment[]>(config.wled?.devices ?? []);
+  const [goveeAssignments, setGoveeAssignments] = useState<EventGoveeDeviceAssignment[]>(config.govee?.devices ?? []);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -36,6 +39,7 @@ function EventCard({ type, config, allDevices, allEffects, onSave }: EventCardPr
     setVideoSeekTime(config.videoSeekTime ?? "");
     setVideoSeekEnabled(config.videoSeekTime !== null);
     setAssignments(config.wled?.devices ?? []);
+    setGoveeAssignments(config.govee?.devices ?? []);
   }, [config]);
 
   const showMessage = (msg: string) => {
@@ -80,6 +84,7 @@ function EventCard({ type, config, allDevices, allEffects, onSave }: EventCardPr
         durationSec: dur,
         videoSeekTime: videoSeekEnabled ? (videoSeekTime.trim() || null) : null,
         wled: { devices: assignments },
+        govee: { devices: goveeAssignments },
       });
       showMessage("Saved");
     } catch {
@@ -90,6 +95,8 @@ function EventCard({ type, config, allDevices, allEffects, onSave }: EventCardPr
   };
 
   const unassignedDevices = allDevices.filter((d) => !assignments.some((a) => a.name === d.name));
+  const unassignedGoveeDevices = goveeDevices.filter((d) => !goveeAssignments.some((a) => a.name === d.deviceName));
+  const goveeEffectNames = Object.keys(goveeEffects);
 
   return (
     <div className="card">
@@ -225,6 +232,61 @@ function EventCard({ type, config, allDevices, allEffects, onSave }: EventCardPr
         )}
       </div>
 
+      {goveeDevices.length > 0 && (
+        <div className="wled-section">
+          <h3 className="wled-section-title">💡 Govee Lights</h3>
+
+          {goveeAssignments.length === 0 ? (
+            <p className="placeholder-text">No Govee lights assigned</p>
+          ) : (
+            <div className="assignment-list">
+              {goveeAssignments.map((assignment) => (
+                <div key={assignment.name} className="assignment-item">
+                  <span className="assignment-name">💡 {assignment.name}</span>
+                  <select
+                    value={assignment.effect}
+                    onChange={(e) => setGoveeAssignments((prev) => prev.map((a) => a.name === assignment.name ? { ...a, effect: e.target.value } : a))}
+                    disabled={saving}
+                    className="assignment-select"
+                  >
+                    {goveeEffectNames.length === 0 ? (
+                      <option value="">No effects — create one first</option>
+                    ) : (
+                      goveeEffectNames.map((name) => <option key={name} value={name}>{name}</option>)
+                    )}
+                  </select>
+                  <button
+                    onClick={() => setGoveeAssignments((prev) => prev.filter((a) => a.name !== assignment.name))}
+                    disabled={saving}
+                    className="assignment-remove"
+                    title="Remove"
+                  >×</button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {unassignedGoveeDevices.length > 0 && (
+            <select
+              defaultValue=""
+              onChange={(e) => {
+                const name = e.target.value;
+                if (!name) return;
+                setGoveeAssignments((prev) => [...prev, { name, effect: goveeEffectNames[0] ?? "" }]);
+                e.target.value = "";
+              }}
+              disabled={saving}
+              className="add-device-select"
+            >
+              <option value="" disabled>+ Add Govee light…</option>
+              {unassignedGoveeDevices.map((d) => (
+                <option key={d.device} value={d.deviceName}>{d.deviceName}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
       <button
         className="trigger-button btn-full"
         onClick={handleSave}
@@ -242,6 +304,8 @@ export function EventsConfig() {
   const [events, setEvents] = useState<Record<string, RuntimeEventConfig>>({});
   const [allDevices, setAllDevices] = useState<WLEDDevice[]>([]);
   const [allEffects, setAllEffects] = useState<Record<string, StoredEffect>>({});
+  const [goveeDevices, setGoveeDevices] = useState<GoveeDevice[]>([]);
+  const [goveeEffects, setGoveeEffects] = useState<Record<string, GoveeEffect>>({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -249,10 +313,14 @@ export function EventsConfig() {
       getEvents(),
       getWLEDDevices().catch(() => ({ devices: [] as WLEDDevice[] })),
       getEffectLibrary().catch(() => ({ effects: {} as Record<string, StoredEffect> })),
-    ]).then(([eventsData, wledData, effectsData]) => {
+      getGoveeDevices().catch(() => ({ devices: [] as GoveeDevice[] })),
+      getGoveeEffects().catch(() => ({ effects: {} as Record<string, GoveeEffect> })),
+    ]).then(([eventsData, wledData, effectsData, goveeDevData, goveeEffData]) => {
       setEvents(eventsData.events);
       setAllDevices(wledData.devices);
       setAllEffects(effectsData.effects);
+      setGoveeDevices(goveeDevData.devices);
+      setGoveeEffects(goveeEffData.effects);
     }).catch((err) => {
       console.error("Failed to load events:", err);
     }).finally(() => {
@@ -278,7 +346,7 @@ export function EventsConfig() {
       ) : (
         <div className="card-container">
           {Object.entries(events).map(([type, cfg]) => (
-            <EventCard key={type} type={type} config={cfg} allDevices={allDevices} allEffects={allEffects} onSave={handleSave} />
+            <EventCard key={type} type={type} config={cfg} allDevices={allDevices} allEffects={allEffects} goveeDevices={goveeDevices} goveeEffects={goveeEffects} onSave={handleSave} />
           ))}
         </div>
       )}

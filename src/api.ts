@@ -16,6 +16,8 @@ import { pauhanaWLED } from "./wled.js";
 import { getEventSettings, updateEventSetting } from "./eventSettings.js";
 import type { RuntimeEventConfig } from "./eventSettings.js";
 import { getEffects, saveEffect, updateEffect, deleteEffect } from "./effectLibrary.js";
+import { pauhanaGovee } from "./govee.js";
+import { getGoveeEffects, saveGoveeEffect, updateGoveeEffect, deleteGoveeEffect } from "./goveeEffects.js";
 
 const app = express();
 const API_KEY = config.apiKey;
@@ -34,7 +36,7 @@ app.use(express.json());
 // Custom middleware function to check headers
 app.use((req: Request, res: Response, next: NextFunction): void => {
   // Only check API key for protected API routes
-  const isProtectedRoute = req.path.startsWith("/storm") || req.path.startsWith("/erupt") || req.path.startsWith("/logs") || req.path.startsWith("/video") || req.path.startsWith("/settings") || req.path.startsWith("/wled") || req.path.startsWith("/events") || req.path.startsWith("/effects");
+  const isProtectedRoute = req.path.startsWith("/storm") || req.path.startsWith("/erupt") || req.path.startsWith("/logs") || req.path.startsWith("/video") || req.path.startsWith("/settings") || req.path.startsWith("/wled") || req.path.startsWith("/events") || req.path.startsWith("/effects") || req.path.startsWith("/govee");
 
   if (isProtectedRoute && req.headers["x-api-key"] !== API_KEY) {
     res.status(403).json({ ok: false });
@@ -536,6 +538,130 @@ app.delete("/effects/:name", (req: Request, res: Response): void => {
     return;
   }
   res.json({ ok: true, message: `Deleted effect "${name}"` });
+});
+
+// ── Govee ──────────────────────────────────────────────────────────────────
+
+app.get("/govee/devices", (_req: Request, res: Response): void => {
+  res.json({ ok: true, devices: pauhanaGovee.devices });
+});
+
+app.post("/govee/discover", async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const devices = await pauhanaGovee.discover();
+    res.json({ ok: true, devices, count: devices.length });
+  } catch (err) {
+    res.status(503).json({ ok: false, message: "Govee discovery failed", error: String(err) });
+  }
+});
+
+app.get("/govee/devices/:device/state", async (req: Request, res: Response): Promise<void> => {
+  const device = pauhanaGovee.devices.find((d) => d.device === req.params.device);
+  if (!device) { res.status(404).json({ ok: false, message: "Device not found" }); return; }
+  try {
+    const state = await pauhanaGovee.getDeviceState(device);
+    res.json({ ok: true, state });
+  } catch (err) {
+    res.status(503).json({ ok: false, message: "Device unreachable", error: String(err) });
+  }
+});
+
+app.post("/govee/devices/:device/power", async (req: Request, res: Response): Promise<void> => {
+  const device = pauhanaGovee.devices.find((d) => d.device === req.params.device);
+  if (!device) { res.status(404).json({ ok: false, message: "Device not found" }); return; }
+  const { on } = req.body as { on?: boolean };
+  if (typeof on !== "boolean") { res.status(400).json({ ok: false, message: "'on' must be boolean" }); return; }
+  try {
+    await pauhanaGovee.setPower(device, on);
+    res.json({ ok: true, on });
+  } catch (err) {
+    res.status(503).json({ ok: false, message: "Device unreachable", error: String(err) });
+  }
+});
+
+app.post("/govee/devices/:device/brightness", async (req: Request, res: Response): Promise<void> => {
+  const device = pauhanaGovee.devices.find((d) => d.device === req.params.device);
+  if (!device) { res.status(404).json({ ok: false, message: "Device not found" }); return; }
+  const { brightness } = req.body as { brightness?: number };
+  if (typeof brightness !== "number" || brightness < 1 || brightness > 100) {
+    res.status(400).json({ ok: false, message: "'brightness' must be 1–100" }); return;
+  }
+  try {
+    await pauhanaGovee.setBrightness(device, brightness);
+    res.json({ ok: true, brightness });
+  } catch (err) {
+    res.status(503).json({ ok: false, message: "Device unreachable", error: String(err) });
+  }
+});
+
+app.post("/govee/devices/:device/color", async (req: Request, res: Response): Promise<void> => {
+  const device = pauhanaGovee.devices.find((d) => d.device === req.params.device);
+  if (!device) { res.status(404).json({ ok: false, message: "Device not found" }); return; }
+  const { r, g, b } = req.body as { r?: number; g?: number; b?: number };
+  if ([r, g, b].some((v) => typeof v !== "number" || v < 0 || v > 255)) {
+    res.status(400).json({ ok: false, message: "r, g, b must be 0–255" }); return;
+  }
+  try {
+    await pauhanaGovee.setColor(device, r!, g!, b!);
+    res.json({ ok: true, color: { r, g, b } });
+  } catch (err) {
+    res.status(503).json({ ok: false, message: "Device unreachable", error: String(err) });
+  }
+});
+
+// ── Govee Effects ───────────────────────────────────────────────────────────
+
+app.get("/govee/effects", (_req: Request, res: Response): void => {
+  res.json({ ok: true, effects: getGoveeEffects() });
+});
+
+app.post("/govee/effects", async (req: Request, res: Response): Promise<void> => {
+  const { name, captureFrom, color, brightness, colorTem } = req.body as {
+    name?: string;
+    captureFrom?: string;
+    color?: { r: number; g: number; b: number };
+    brightness?: number;
+    colorTem?: number;
+  };
+  if (!name?.trim()) { res.status(400).json({ ok: false, message: "name is required" }); return; }
+
+  if (captureFrom) {
+    // Capture current state from a live device
+    const device = pauhanaGovee.devices.find((d) => d.device === captureFrom);
+    if (!device) { res.status(404).json({ ok: false, message: "Device not found" }); return; }
+    try {
+      const state = await pauhanaGovee.getDeviceState(device);
+      const effect = saveGoveeEffect(name.trim(), {
+        color: state.color,
+        brightness: state.brightness,
+        colorTem: state.colorTem,
+        capturedFromDevice: device.deviceName,
+      });
+      res.json({ ok: true, effect });
+    } catch (err) {
+      res.status(503).json({ ok: false, message: "Failed to read device state", error: String(err) });
+    }
+    return;
+  }
+
+  // Manual effect creation
+  if (!color && brightness === undefined && colorTem === undefined) {
+    res.status(400).json({ ok: false, message: "Provide color, brightness, or colorTem" }); return;
+  }
+  const effect = saveGoveeEffect(name.trim(), { color, brightness, colorTem });
+  res.json({ ok: true, effect });
+});
+
+app.patch("/govee/effects/:name", (req: Request, res: Response): void => {
+  const updated = updateGoveeEffect(String(req.params.name), req.body as Parameters<typeof updateGoveeEffect>[1]);
+  if (!updated) { res.status(404).json({ ok: false, message: "Effect not found" }); return; }
+  res.json({ ok: true, effect: updated });
+});
+
+app.delete("/govee/effects/:name", (req: Request, res: Response): void => {
+  const deleted = deleteGoveeEffect(String(req.params.name));
+  if (!deleted) { res.status(404).json({ ok: false, message: "Effect not found" }); return; }
+  res.json({ ok: true, message: `Deleted "${req.params.name}"` });
 });
 
 // Catch-all route for React Router - must be last!

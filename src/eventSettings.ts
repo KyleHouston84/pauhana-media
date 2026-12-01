@@ -11,12 +11,22 @@ export interface EventWLEDConfig {
   devices: EventWLEDDeviceAssignment[];
 }
 
+export interface EventGoveeDeviceAssignment {
+  name: string;
+  effect: string;
+}
+
+export interface EventGoveeConfig {
+  devices: EventGoveeDeviceAssignment[];
+}
+
 export interface RuntimeEventConfig {
   volume: number;
   durationSec: number;
   videoSeekTime: string | null;
   enabled: boolean;
   wled: EventWLEDConfig;
+  govee?: EventGoveeConfig;
 }
 
 const DEFAULTS: Record<string, RuntimeEventConfig> = {
@@ -86,6 +96,7 @@ export function updateEventSetting(
     ...settings[type],
     ...patch,
     wled: patch.wled ?? settings[type].wled,
+    govee: patch.govee ?? settings[type].govee,
   };
   fs.writeFileSync(SETTINGS_PATH, JSON.stringify(settings, null, 2), "utf8");
   return settings[type];

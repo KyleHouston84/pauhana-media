@@ -2,6 +2,7 @@ import { sonos, snapshotSonos, fadeVolume, playEffect } from "./sonos.js";
 import { EVENTS } from "./common/constants.js";
 import { sleep } from "./common/helpers.js";
 import { pauhanaWLED } from "./wled.js";
+import { pauhanaGovee } from "./govee.js";
 import { seekVideo } from "./video.js";
 import { getEventSettings } from "./eventSettings.js";
 
@@ -22,7 +23,11 @@ export async function summonStorm(): Promise<void> {
   const { uri } = EVENTS.STORM;
   await playEffect(uri, snap, eventVolume);
 
-  await pauhanaWLED.triggerStorm();
+  await pauhanaGovee.saveSnapshot();
+  await Promise.all([
+    pauhanaWLED.triggerStorm(),
+    pauhanaGovee.triggerForEvent("STORM"),
+  ]);
 
   try {
     await sleep(durationSec * 1000);
@@ -32,7 +37,7 @@ export async function summonStorm(): Promise<void> {
       await sonos.seek(snap.track.position);
     }
   } finally {
-    await pauhanaWLED.reset();
+    await Promise.all([pauhanaWLED.reset(), pauhanaGovee.reset()]);
   }
 
   await sonos.play();

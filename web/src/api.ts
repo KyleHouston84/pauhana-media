@@ -165,12 +165,22 @@ export interface EventWLEDConfig {
   devices: EventWLEDDeviceAssignment[];
 }
 
+export interface EventGoveeDeviceAssignment {
+  name: string;
+  effect: string;
+}
+
+export interface EventGoveeConfig {
+  devices: EventGoveeDeviceAssignment[];
+}
+
 export interface RuntimeEventConfig {
   volume: number;
   durationSec: number;
   videoSeekTime: string | null;
   enabled: boolean;
   wled: EventWLEDConfig;
+  govee?: EventGoveeConfig;
 }
 
 export async function getEvents(): Promise<{ ok: boolean; events: Record<string, RuntimeEventConfig> }> {
@@ -334,4 +344,121 @@ export async function getLogs(lines: number = 100): Promise<string> {
   });
   if (!response.ok) throw new Error('Failed to fetch logs');
   return response.text();
+}
+
+// ── Govee ──────────────────────────────────────────────────────────────────
+
+export interface GoveeDevice {
+  device: string;
+  model: string;
+  deviceName: string;
+  controllable: boolean;
+  retrievable: boolean;
+  supportCmds: string[];
+}
+
+export interface GoveeDeviceState {
+  online: boolean;
+  on: boolean;
+  brightness: number;
+  color: { r: number; g: number; b: number };
+  colorTem?: number;
+}
+
+export interface GoveeEffect {
+  name: string;
+  color?: { r: number; g: number; b: number };
+  brightness?: number;
+  colorTem?: number;
+  capturedFromDevice?: string;
+  createdAt: string;
+}
+
+export async function getGoveeDevices(): Promise<{ ok: boolean; devices: GoveeDevice[] }> {
+  const response = await fetch(`${API_BASE}/govee/devices`, { headers: { 'X-API-Key': API_KEY } });
+  if (!response.ok) throw new Error('Failed to fetch Govee devices');
+  return response.json();
+}
+
+export async function discoverGoveeDevices(): Promise<{ ok: boolean; devices: GoveeDevice[]; count: number }> {
+  const response = await fetch(`${API_BASE}/govee/discover`, { method: 'POST', headers: { 'X-API-Key': API_KEY } });
+  if (!response.ok) throw new Error('Failed to discover Govee devices');
+  return response.json();
+}
+
+export async function getGoveeDeviceState(device: string): Promise<{ ok: boolean; state: GoveeDeviceState }> {
+  const response = await fetch(`${API_BASE}/govee/devices/${encodeURIComponent(device)}/state`, { headers: { 'X-API-Key': API_KEY } });
+  if (!response.ok) throw new Error('Failed to fetch device state');
+  return response.json();
+}
+
+export async function setGoveePower(device: string, on: boolean): Promise<{ ok: boolean }> {
+  const response = await fetch(`${API_BASE}/govee/devices/${encodeURIComponent(device)}/power`, {
+    method: 'POST',
+    headers: { 'X-API-Key': API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ on }),
+  });
+  if (!response.ok) throw new Error('Failed to set power');
+  return response.json();
+}
+
+export async function setGoveeBrightness(device: string, brightness: number): Promise<{ ok: boolean }> {
+  const response = await fetch(`${API_BASE}/govee/devices/${encodeURIComponent(device)}/brightness`, {
+    method: 'POST',
+    headers: { 'X-API-Key': API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ brightness }),
+  });
+  if (!response.ok) throw new Error('Failed to set brightness');
+  return response.json();
+}
+
+export async function setGoveeColor(device: string, r: number, g: number, b: number): Promise<{ ok: boolean }> {
+  const response = await fetch(`${API_BASE}/govee/devices/${encodeURIComponent(device)}/color`, {
+    method: 'POST',
+    headers: { 'X-API-Key': API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ r, g, b }),
+  });
+  if (!response.ok) throw new Error('Failed to set color');
+  return response.json();
+}
+
+export async function getGoveeEffects(): Promise<{ ok: boolean; effects: Record<string, GoveeEffect> }> {
+  const response = await fetch(`${API_BASE}/govee/effects`, { headers: { 'X-API-Key': API_KEY } });
+  if (!response.ok) throw new Error('Failed to fetch Govee effects');
+  return response.json();
+}
+
+export async function createGoveeEffect(
+  name: string,
+  opts: { captureFrom?: string; color?: { r: number; g: number; b: number }; brightness?: number; colorTem?: number },
+): Promise<{ ok: boolean; effect: GoveeEffect }> {
+  const response = await fetch(`${API_BASE}/govee/effects`, {
+    method: 'POST',
+    headers: { 'X-API-Key': API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, ...opts }),
+  });
+  if (!response.ok) throw new Error('Failed to create Govee effect');
+  return response.json();
+}
+
+export async function updateGoveeEffect(
+  oldName: string,
+  updates: { name?: string; color?: { r: number; g: number; b: number }; brightness?: number; colorTem?: number },
+): Promise<{ ok: boolean; effect: GoveeEffect }> {
+  const response = await fetch(`${API_BASE}/govee/effects/${encodeURIComponent(oldName)}`, {
+    method: 'PATCH',
+    headers: { 'X-API-Key': API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates),
+  });
+  if (!response.ok) throw new Error('Failed to update Govee effect');
+  return response.json();
+}
+
+export async function deleteGoveeEffect(name: string): Promise<{ ok: boolean }> {
+  const response = await fetch(`${API_BASE}/govee/effects/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+    headers: { 'X-API-Key': API_KEY },
+  });
+  if (!response.ok) throw new Error('Failed to delete Govee effect');
+  return response.json();
 }

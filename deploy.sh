@@ -71,6 +71,7 @@ rsync -avz --delete \
     --exclude 'event-settings.json' \
     --exclude 'wled-devices.json' \
     --exclude 'effect-library.json' \
+    --exclude 'govee-effects.json' \
     ./ ${PI_USER}@${PI_HOST}:${REMOTE_DIR}/
 
 echo -e "${GREEN}✅ Files synced${NC}"

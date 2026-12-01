@@ -18,5 +18,6 @@ export const config = {
   hue: {
     bridgeIp: process.env.HUE_BRIDGE_IP!,
     username: process.env.HUE_USERNAME!
-  }
+  },
+  goveeApiKey: process.env.GOVEE_API_KEY ?? "",
 } as const;

@@ -1030,3 +1030,29 @@ h2.event-card-title {
 .logs-container::-webkit-scrollbar-thumb:hover {
   background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
 }
+
+/* ===== Govee ===== */
+
+.govee-color-picker {
+  width: 48px;
+  height: 32px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  padding: 2px;
+  background: none;
+}
+
+.govee-color-picker:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.govee-swatch {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255,255,255,0.15);
+}

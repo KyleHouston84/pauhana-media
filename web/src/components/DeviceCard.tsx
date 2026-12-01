@@ -9,12 +9,19 @@ interface DeviceCardProps {
   onBrightnessChange: (ip: string, brightness: number) => Promise<void>;
 }
 
-export function DeviceCard({ device, onRename, onPowerChange, onBrightnessChange }: DeviceCardProps) {
+export function DeviceCard({
+  device,
+  onRename,
+  onPowerChange,
+  onBrightnessChange,
+}: DeviceCardProps) {
   const [editing, setEditing] = useState(false);
   const [nameInput, setNameInput] = useState(device.name);
   const [saving, setSaving] = useState(false);
   const [powerToggling, setPowerToggling] = useState(false);
-  const [brightnessValue, setBrightnessValue] = useState(device.brightness ?? 128);
+  const [brightnessValue, setBrightnessValue] = useState(
+    device.brightness ?? 128,
+  );
   const [message, setMessage] = useState("");
 
   const showMessage = (msg: string) => {
@@ -80,11 +87,18 @@ export function DeviceCard({ device, onRename, onPowerChange, onBrightnessChange
               disabled={saving}
               className="card-name-input"
             />
-            <button onClick={handleSave} disabled={saving} className="logs-button">
+            <button
+              onClick={handleSave}
+              disabled={saving}
+              className="logs-button"
+            >
               {saving ? "Saving…" : "Save"}
             </button>
             <button
-              onClick={() => { setNameInput(device.name); setEditing(false); }}
+              onClick={() => {
+                setNameInput(device.name);
+                setEditing(false);
+              }}
               disabled={saving}
               className="logs-button"
             >
@@ -94,8 +108,12 @@ export function DeviceCard({ device, onRename, onPowerChange, onBrightnessChange
         ) : (
           <>
             <h2 className="card-header-title">{device.name}</h2>
-            <button onClick={() => setEditing(true)} className="logs-button" title="Rename device">
-              ✏️ Rename
+            <button
+              onClick={() => setEditing(true)}
+              className="logs-button"
+              title="Rename device"
+            >
+              ✏️
             </button>
             <a
               href={`http://${device.ip}`}
@@ -104,7 +122,7 @@ export function DeviceCard({ device, onRename, onPowerChange, onBrightnessChange
               className="logs-button btn-link"
               title="Open WLED web UI"
             >
-              🌐
+              ⚙️
             </a>
           </>
         )}
@@ -146,12 +164,24 @@ export function DeviceCard({ device, onRename, onPowerChange, onBrightnessChange
                 max={255}
                 value={brightnessValue}
                 onChange={(e) => setBrightnessValue(Number(e.target.value))}
-                onMouseUp={(e) => onBrightnessChange(device.ip, Number((e.target as HTMLInputElement).value)).catch(() => showMessage("Failed to set brightness"))}
-                onTouchEnd={(e) => onBrightnessChange(device.ip, Number((e.target as HTMLInputElement).value)).catch(() => showMessage("Failed to set brightness"))}
+                onMouseUp={(e) =>
+                  onBrightnessChange(
+                    device.ip,
+                    Number((e.target as HTMLInputElement).value),
+                  ).catch(() => showMessage("Failed to set brightness"))
+                }
+                onTouchEnd={(e) =>
+                  onBrightnessChange(
+                    device.ip,
+                    Number((e.target as HTMLInputElement).value),
+                  ).catch(() => showMessage("Failed to set brightness"))
+                }
                 className="brightness-slider"
                 disabled={!device.on}
               />
-              <span className="brightness-pct">{Math.round((brightnessValue / 255) * 100)}%</span>
+              <span className="brightness-pct">
+                {Math.round((brightnessValue / 255) * 100)}%
+              </span>
             </div>
           )}
         </div>
