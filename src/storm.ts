@@ -11,7 +11,7 @@ import { getEventSettings } from "./eventSettings.js";
 // const ALL_LIGHTS = [1, 2, 3, 4];
 
 export async function summonStorm(): Promise<void> {
-  const { volume, durationSec, videoSeekTime } = getEventSettings().STORM;
+  const { volume, durationSec, videoSeekTime, flashCues } = getEventSettings().STORM;
 
   if (videoSeekTime) await seekVideo(videoSeekTime);
 
@@ -20,17 +20,27 @@ export async function summonStorm(): Promise<void> {
   const snap = await snapshotSonos();
   const eventVolume = Math.max(snap.volume, volume);
 
+  // Take snapshots before audio starts so they don't delay the cue timer
+  await Promise.all([pauhanaWLED.saveSnapshot(), pauhanaGovee.saveSnapshot()]);
+
   const { uri } = EVENTS.STORM;
   await playEffect(uri, snap, eventVolume);
 
-  await pauhanaGovee.saveSnapshot();
-  await Promise.all([
-    pauhanaWLED.triggerStorm(),
-    pauhanaGovee.triggerForEvent("STORM"),
-  ]);
+  // Sonos buffers ~500-700ms between the API call returning and audio actually
+  // coming out of the speakers. Shift the cue reference forward to compensate.
+  const SONOS_LATENCY_MS = 600;
+  const audioStartTime = Date.now() + SONOS_LATENCY_MS;
 
   try {
-    await sleep(durationSec * 1000);
+    await Promise.all([
+      flashCues?.length
+        ? pauhanaWLED.flashAtCues(flashCues, durationSec * 1000, audioStartTime)
+        : pauhanaWLED.triggerStorm(),
+      pauhanaGovee.triggerForEvent("STORM"),
+    ]);
+
+    if (!flashCues?.length) await sleep(durationSec * 1000);
+
     await sonos.selectQueue();
     if (snap.track?.uri) {
       await sonos.selectTrack(snap.track.queuePosition);

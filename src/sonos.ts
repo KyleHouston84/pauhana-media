@@ -6,15 +6,21 @@ import type { Track } from "sonos";
 
 export const sonos = new Sonos(config.sonos.mainIp);
 export const sonos2 = new Sonos(config.sonos.secondaryIp);
+export const kitchen = new Sonos(config.sonos.kitchenIp);
+export const porch = new Sonos(config.sonos.porchIp);
+export const livingRoom = new Sonos(config.sonos.livingRoomIp);
+export const NON_TIKI_SONOS = [kitchen, porch, livingRoom];
 
-export async function snapshotSonos(): Promise<SonosSnapshot> {
+let tempMutedDevices: { device: Sonos; originalVolume: number }[] = [];
+
+export async function snapshotSonos(device?: Sonos): Promise<SonosSnapshot> {
   const volume = await sonos.getVolume();
   const state = await sonos.getCurrentState();
   const queue = await sonos.getQueue();
 
   let track: Track | null = null;
   try {
-    track = await sonos.currentTrack();
+    track = device ? await device.currentTrack() : await sonos.currentTrack();
   } catch {
     // Track might not be available
   }
@@ -35,6 +41,38 @@ export async function snapshotSonos(): Promise<SonosSnapshot> {
       : null,
     queue,
   };
+}
+
+export async function isDevicePlayingTikiMusic(
+  targetDevice: Sonos,
+  track: Track,
+): Promise<boolean> {
+  const deviceCurrentTrack = await targetDevice.currentTrack();
+  if (!deviceCurrentTrack) return false;
+  return deviceCurrentTrack.uri === track.uri;
+}
+
+export async function muteNonTikiSonos() {
+  console.log("Muting non tiki sonos devices");
+  const currentTrack = await sonos.currentTrack();
+  NON_TIKI_SONOS.forEach(async (device) => {
+    const playingTiki = await isDevicePlayingTikiMusic(device, currentTrack);
+    const originalVolume = await device.getVolume();
+    if (playingTiki) {
+      tempMutedDevices.push({ device, originalVolume });
+      device.setVolume(1);
+    }
+  });
+  console.log(`muted devices: ${tempMutedDevices}`);
+}
+
+export async function resetNonTikiSonos() {
+  console.log("Resuming muted devices");
+  tempMutedDevices.forEach(async (sonos) => {
+    const { device, originalVolume } = sonos;
+    device.setVolume(originalVolume);
+  });
+  tempMutedDevices = [];
 }
 
 export async function fadeVolume(

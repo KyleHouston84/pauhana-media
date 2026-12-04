@@ -2,9 +2,10 @@ import axios from "axios";
 import { readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { discoverWLED } from "./utils/discoverWLED.js";
-import { LIGHTING, RED } from "./json/wledStates.js";
+import { RED, STORM_FLASH } from "./json/wledStates.js";
 import { getEffect } from "./effectLibrary.js";
 import { getEventSettings } from "./eventSettings.js";
+import { sleep } from "./common/helpers.js";
 import type {
   WLEDDevice,
   WLEDState,
@@ -103,9 +104,9 @@ export class PauHanaWLED {
   }
 
   // Send json command to a single WLED device
-  async sendJSON(device: WLEDDevice, json: WLEDState): Promise<void> {
+  async sendJSON(device: WLEDDevice, json: WLEDState, timeoutMs = 3000): Promise<void> {
     try {
-      await axios.post<WLEDState>(`http://${device.ip}/json/state`, json, { timeout: 3000 });
+      await axios.post<WLEDState>(`http://${device.ip}/json/state`, json, { timeout: timeoutMs });
     } catch (error) {
       console.error(`Failed to send JSON to ${device.name} (${device.ip}):`, error);
     }
@@ -128,17 +129,84 @@ export class PauHanaWLED {
     return true;
   }
 
-  // Trigger storm effect on all storm devices (per-device effect lookup)
+  // Trigger storm effect on ALL devices in parallel so they flash in unison.
+  // Devices with a storm assignment use their configured effect; unassigned devices
+  // get STORM_FLASH (white strobe) so the whole bar participates.
   async triggerStorm(): Promise<void> {
     await this.saveSnapshot();
     const assignments = getEventSettings().STORM.wled.devices;
-    for (const assignment of assignments) {
-      const device = this.zones.storm.find((d) => d.name === assignment.name);
-      if (!device) continue;
-      const effectState = (getEffect(assignment.effect)?.state ?? LIGHTING) as unknown as WLEDState;
-      await this.sendJSON(device, effectState);
-    }
+    await Promise.allSettled(
+      this.devices.map((device) => {
+        const assignment = assignments.find((a) => a.name === device.name);
+        const effectState = (
+          assignment
+            ? (getEffect(assignment.effect)?.state ?? STORM_FLASH)
+            : STORM_FLASH
+        ) as unknown as WLEDState;
+        return this.sendJSON(device, effectState);
+      }),
+    );
     console.log("WLED Storm triggered!");
+  }
+
+  // Strobe all devices in unison during specified intervals (ms from event start).
+  // startTime should be recorded right when audio begins so cue timing is anchored
+  // to audio start rather than snapshot/setup time.
+  async flashAtCues(
+    intervals: Array<{ startMs: number; endMs: number }>,
+    durationMs: number,
+    startTime = Date.now(),
+  ): Promise<void> {
+    // Fire-and-forget sends — sleep() controls timing, not HTTP round-trips.
+    // Each device gets ~20ms on and 60-180ms off, giving crisp camera-flash pops.
+    const FLASH_ON_MS = 20;
+    const MIN_OFF_MS = 60;
+    const MAX_OFF_MS = 180;
+
+    // Solid black via color rather than on:false or bri:0 — keeps device in
+    // "on" state so WLED never triggers its saved-effect restore on power cycle.
+    const dark: WLEDState = {
+      on: true, bri: 255, transition: 0,
+      seg: [
+        { id: 0, fx: 0, col: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+        { id: 1, fx: 0, col: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+        { id: 2, fx: 0, col: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+      ],
+    };
+    const white: WLEDState = {
+      on: true, bri: 255, transition: 0,
+      seg: [
+        { id: 0, fx: 0, col: [[255, 255, 255, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+        { id: 1, fx: 0, col: [[255, 255, 255, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+        { id: 2, fx: 0, col: [[255, 255, 255, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+      ],
+    };
+
+    const deadline = startTime + durationMs;
+    const sorted = [...intervals].sort((a, b) => a.startMs - b.startMs);
+
+    await Promise.allSettled(this.devices.map((d) => this.sendJSON(d, dark, 500)));
+
+    for (const { startMs, endMs } of sorted) {
+      const waitUntilStart = startTime + startMs - Date.now();
+      if (waitUntilStart > 0) await sleep(Math.min(waitUntilStart, deadline - Date.now()));
+      if (Date.now() >= deadline) break;
+
+      const intervalDeadline = Math.min(startTime + endMs, deadline);
+
+      while (Date.now() + FLASH_ON_MS < intervalDeadline) {
+        void Promise.allSettled(this.devices.map((d) => this.sendJSON(d, white, 500)));
+        await sleep(FLASH_ON_MS);
+        void Promise.allSettled(this.devices.map((d) => this.sendJSON(d, dark, 500)));
+        const offMs = MIN_OFF_MS + Math.random() * (MAX_OFF_MS - MIN_OFF_MS);
+        const remaining = intervalDeadline - Date.now();
+        if (remaining > 0) await sleep(Math.min(offMs, remaining));
+      }
+    }
+
+    const remaining = deadline - Date.now();
+    if (remaining > 0) await sleep(remaining);
+    console.log("WLED interval flash complete");
   }
 
   // Trigger volcano glow (per-device effect lookup)

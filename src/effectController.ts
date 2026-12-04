@@ -15,7 +15,10 @@ let isAutomaticEvent = false;
  * @param automatic Whether this was triggered automatically by the scheduler
  * @returns boolean indicating whether the event was triggered
  */
-export async function triggerEvent(type: EventType, automatic = false): Promise<boolean> {
+export async function triggerEvent(
+  type: EventType,
+  automatic = false,
+): Promise<boolean> {
   isAutomaticEvent = automatic;
   if (eventHappening) {
     console.log("⚠ An event is already active");

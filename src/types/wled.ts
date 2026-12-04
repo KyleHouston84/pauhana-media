@@ -10,6 +10,7 @@ export interface WLEDState {
     id?: number;
     fx?: number;
     sx?: number;
+    ix?: number;
     col?: number[][];
   }>;
   transition?: number;

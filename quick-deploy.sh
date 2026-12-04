@@ -12,7 +12,9 @@ rsync -avz --delete \
     --exclude 'node_modules' \
     --exclude '.git' \
     --exclude '.env' \
-    dist/ ${PI_USER}@${PI_HOST}:/home/kyle/pauhana-media/dist/
+    dist/ ${PI_USER}@${PI_HOST}:/home/kyle/pauhana-media/dist/ && \
+rsync -avz --delete \
+    web-dist/ ${PI_USER}@${PI_HOST}:/home/kyle/pauhana-media/web-dist/
 
-echo "✅ Dist synced. Service NOT restarted."
+echo "✅ Dist + web-dist synced. Service NOT restarted."
 echo "To restart: ssh ${PI_USER}@${PI_HOST} 'sudo systemctl restart pauhana.service'"

@@ -58,6 +58,19 @@ interface WLEDFullState {
   seg: WLEDSegment[];
 }
 
+// fx:57 = Lightning — natural random flashing, looks great for storm effects.
+// Explicit id fields so WLED updates whatever segments exist and ignores the rest.
+export const STORM_FLASH = {
+  on: true,
+  bri: 255,
+  transition: 0,
+  seg: [
+    { id: 0, fx: 57, sx: 128, ix: 128, col: [[255, 255, 255, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+    { id: 1, fx: 57, sx: 128, ix: 128, col: [[255, 255, 255, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+    { id: 2, fx: 57, sx: 128, ix: 128, col: [[255, 255, 255, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+  ],
+};
+
 export const RED: WLEDFullState = {
   on: true,
   bri: 255,

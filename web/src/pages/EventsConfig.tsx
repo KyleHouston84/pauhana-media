@@ -29,6 +29,9 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
   const [videoSeekEnabled, setVideoSeekEnabled] = useState(config.videoSeekTime !== null);
   const [assignments, setAssignments] = useState<EventWLEDDeviceAssignment[]>(config.wled?.devices ?? []);
   const [goveeAssignments, setGoveeAssignments] = useState<EventGoveeDeviceAssignment[]>(config.govee?.devices ?? []);
+  const [flashCuesInput, setFlashCuesInput] = useState(
+    (config.flashCues ?? []).map((c) => `${c.startMs / 1000}-${c.endMs / 1000}`).join(", ")
+  );
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -40,6 +43,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
     setVideoSeekEnabled(config.videoSeekTime !== null);
     setAssignments(config.wled?.devices ?? []);
     setGoveeAssignments(config.govee?.devices ?? []);
+    setFlashCuesInput((config.flashCues ?? []).map((c) => `${c.startMs / 1000}-${c.endMs / 1000}`).join(", "));
   }, [config]);
 
   const showMessage = (msg: string) => {
@@ -76,6 +80,13 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
     if (isNaN(vol) || vol < 0 || vol > 100) { showMessage("Volume must be 0–100"); return; }
     if (isNaN(dur) || dur < 1) { showMessage("Duration must be at least 1 second"); return; }
 
+    const flashCues = flashCuesInput.trim()
+      ? flashCuesInput.split(",").map((s) => {
+          const [start, end] = s.trim().split("-").map((v) => parseFloat(v.trim()));
+          return { startMs: Math.round(start * 1000), endMs: Math.round(end * 1000) };
+        }).filter((c) => !isNaN(c.startMs) && !isNaN(c.endMs) && c.endMs > c.startMs)
+      : undefined;
+
     setSaving(true);
     try {
       await onSave(type, {
@@ -85,6 +96,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
         videoSeekTime: videoSeekEnabled ? (videoSeekTime.trim() || null) : null,
         wled: { devices: assignments },
         govee: { devices: goveeAssignments },
+        flashCues,
       });
       showMessage("Saved");
     } catch {
@@ -173,6 +185,25 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
           </div>
         </div>
       </div>
+
+      {type === "STORM" && (
+        <div className="settings-section" style={{ marginTop: "1rem" }}>
+          <div className="setting-item setting-item--stacked">
+            <div className="setting-info">
+              <h3>Lightning Cues</h3>
+              <p className="setting-description">Seconds from audio start when all lights flash white (comma-separated). Leave empty to use strobe effect instead.</p>
+            </div>
+            <input
+              type="text"
+              placeholder="e.g. 6-9, 15-18, 27-28, 49-52"
+              value={flashCuesInput}
+              onChange={(e) => setFlashCuesInput(e.target.value)}
+              disabled={saving}
+              className="full-width-input"
+            />
+          </div>
+        </div>
+      )}
 
       <div className="wled-section">
         <h3 className="wled-section-title">💡 WLED Devices</h3>

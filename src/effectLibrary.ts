@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { LIGHTING, RED } from "./json/wledStates.js";
+import { LIGHTING, RED, STORM_FLASH } from "./json/wledStates.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,6 +40,14 @@ if (!library["RED"]) {
   library["RED"] = {
     name: "RED",
     state: RED as unknown as Record<string, unknown>,
+    capturedAt: new Date().toISOString(),
+  };
+  seeded = true;
+}
+if (!library["STORM_FLASH"]) {
+  library["STORM_FLASH"] = {
+    name: "STORM_FLASH",
+    state: STORM_FLASH as unknown as Record<string, unknown>,
     capturedAt: new Date().toISOString(),
   };
   seeded = true;
