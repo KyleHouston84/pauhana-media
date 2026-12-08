@@ -6,7 +6,9 @@ import {
   getVideoPosition,
   getDisplayPower,
   setDisplayPower,
+  getEvents,
 } from "../api";
+import type { RuntimeEventConfig } from "../api";
 
 export function VideoControls() {
   const [videoPosition, setVideoPosition] = useState<number | null>(null);
@@ -15,6 +17,7 @@ export function VideoControls() {
   const [message, setMessage] = useState("");
   const [displayOn, setDisplayOn] = useState<boolean | null>(null);
   const [displayToggling, setDisplayToggling] = useState(false);
+  const [events, setEvents] = useState<Record<string, RuntimeEventConfig>>({});
 
   const fetchVideoPosition = async () => {
     try {
@@ -32,6 +35,9 @@ export function VideoControls() {
     const interval = setInterval(fetchVideoPosition, 5000);
     getDisplayPower()
       .then((d) => setDisplayOn(d.on))
+      .catch(() => {});
+    getEvents()
+      .then((d) => setEvents(d.events))
       .catch(() => {});
     return () => clearInterval(interval);
   }, []);
@@ -200,13 +206,24 @@ export function VideoControls() {
           >
             Start (0:00)
           </button>
-          <button
-            className="trigger-button eruption btn-small"
-            onClick={() => quickSeek("30:41")}
-            disabled={loading}
-          >
-            Eruption (30:41)
-          </button>
+          {events.STORM?.videoSeekTime && (
+            <button
+              className="trigger-button btn-small"
+              onClick={() => quickSeek(events.STORM.videoSeekTime!)}
+              disabled={loading}
+            >
+              Storm ({events.STORM.videoSeekTime})
+            </button>
+          )}
+          {events.ERUPTION?.videoSeekTime && (
+            <button
+              className="trigger-button eruption btn-small"
+              onClick={() => quickSeek(events.ERUPTION.videoSeekTime!)}
+              disabled={loading}
+            >
+              Eruption ({events.ERUPTION.videoSeekTime})
+            </button>
+          )}
         </div>
       </div>
 
