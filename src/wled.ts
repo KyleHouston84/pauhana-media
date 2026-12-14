@@ -213,6 +213,58 @@ export class PauHanaWLED {
     console.log("WLED interval flash complete");
   }
 
+  // Apply assigned effects during cue windows (e.g. eruption glow on/off).
+  // Devices run their effect during each interval and go dark between intervals.
+  async runEffectsAtCues(
+    intervals: Array<{ startMs: number; endMs: number; devices?: string[] }>,
+    durationMs: number,
+    deviceEffects: Array<{ name: string; effect: string }>,
+    startTime = Date.now(),
+  ): Promise<void> {
+    const dark: WLEDState = {
+      on: true, bri: 255, transition: 0,
+      seg: [
+        { id: 0, fx: 0, col: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+        { id: 1, fx: 0, col: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+        { id: 2, fx: 0, col: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]] },
+      ],
+    };
+
+    const deadline = startTime + durationMs;
+    const sorted = [...intervals].sort((a, b) => a.startMs - b.startMs);
+
+    await Promise.allSettled(this.devices.map((d) => this.sendJSON(d, dark, 500)));
+
+    for (const { startMs, endMs, devices } of sorted) {
+      const waitUntilStart = startTime + startMs - Date.now();
+      if (waitUntilStart > 0) await sleep(Math.min(waitUntilStart, deadline - Date.now()));
+      if (Date.now() >= deadline) break;
+
+      const targets = devices?.length
+        ? this.devices.filter((d) => devices.includes(d.name))
+        : this.devices;
+
+      await Promise.allSettled(targets.map((d) => {
+        const assignment = deviceEffects.find((a) => a.name === d.name);
+        if (!assignment) return this.sendJSON(d, dark, 500);
+        const effectState = (getEffect(assignment.effect)?.state ?? RED) as unknown as WLEDState;
+        return this.sendJSON(d, effectState, 500);
+      }));
+
+      const intervalDeadline = Math.min(startTime + endMs, deadline);
+      const waitUntilEnd = intervalDeadline - Date.now();
+      if (waitUntilEnd > 0) await sleep(waitUntilEnd);
+
+      if (Date.now() < deadline) {
+        await Promise.allSettled(targets.map((d) => this.sendJSON(d, dark, 500)));
+      }
+    }
+
+    const remaining = deadline - Date.now();
+    if (remaining > 0) await sleep(remaining);
+    console.log("WLED effect cues complete");
+  }
+
   // Trigger volcano glow (per-device effect lookup)
   async volcanoGlow(): Promise<void> {
     await this.saveSnapshot();

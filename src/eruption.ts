@@ -11,7 +11,7 @@ import { getEventSettings } from "./eventSettings.js";
 // const ALL_LIGHTS = [1, 2, 3, 4];
 
 export async function startEruption(): Promise<void> {
-  const { volume, durationSec, videoSeekTime } = getEventSettings().ERUPTION;
+  const { volume, durationSec, videoSeekTime, flashCues, cueOffsetSec } = getEventSettings().ERUPTION;
 
   if (videoSeekTime) await seekVideo(videoSeekTime);
 
@@ -20,17 +20,24 @@ export async function startEruption(): Promise<void> {
   const snap = await snapshotSonos();
   const eventVolume = Math.max(snap.volume, volume);
 
+  await Promise.all([pauhanaWLED.saveSnapshot(), pauhanaGovee.saveSnapshot()]);
+
   const { uri } = EVENTS.ERUPTION;
   await playEffect(uri, snap, eventVolume);
 
-  await pauhanaGovee.saveSnapshot();
-  await Promise.all([
-    pauhanaWLED.volcanoGlow(),
-    pauhanaGovee.triggerForEvent("ERUPTION"),
-  ]);
+  const SONOS_LATENCY_MS = 600;
+  const audioStartTime = Date.now() + SONOS_LATENCY_MS + (cueOffsetSec ?? 0) * 1000;
 
   try {
-    await sleep(durationSec * 1000);
+    await Promise.all([
+      flashCues?.length
+        ? pauhanaWLED.runEffectsAtCues(flashCues, durationSec * 1000, getEventSettings().ERUPTION.wled.devices, audioStartTime)
+        : pauhanaWLED.volcanoGlow(),
+      pauhanaGovee.triggerForEvent("ERUPTION"),
+    ]);
+
+    if (!flashCues?.length) await sleep(durationSec * 1000);
+
     await sonos.selectQueue();
     if (snap.track?.uri) {
       await sonos.selectTrack(snap.track.queuePosition);

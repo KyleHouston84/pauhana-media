@@ -184,8 +184,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
         </div>
       </div>
 
-      {type === "STORM" && (
-        <div className="settings-section" style={{ marginTop: "1rem" }}>
+      <div className="settings-section" style={{ marginTop: "1rem" }}>
           <div className="setting-item setting-item--stacked">
             <div className="setting-info">
               <h3>Lighting Cues</h3>
@@ -216,7 +215,6 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
             </div>
           </div>
         </div>
-      )}
 
       <div className="wled-section">
         <h3 className="wled-section-title">💡 WLED Devices</h3>

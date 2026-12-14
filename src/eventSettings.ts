@@ -45,6 +45,7 @@ const DEFAULTS: Record<string, RuntimeEventConfig> = {
     videoSeekTime: "30:41",
     enabled: true,
     wled: { devices: [{ name: "WLED-Gledopto", effect: "RED" }] },
+    flashCues: [{ startMs: 0, endMs: 86000 }],
   },
 };
 
