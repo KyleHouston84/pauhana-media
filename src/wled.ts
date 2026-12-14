@@ -153,7 +153,7 @@ export class PauHanaWLED {
   // startTime should be recorded right when audio begins so cue timing is anchored
   // to audio start rather than snapshot/setup time.
   async flashAtCues(
-    intervals: Array<{ startMs: number; endMs: number }>,
+    intervals: Array<{ startMs: number; endMs: number; devices?: string[] }>,
     durationMs: number,
     startTime = Date.now(),
   ): Promise<void> {
@@ -187,17 +187,21 @@ export class PauHanaWLED {
 
     await Promise.allSettled(this.devices.map((d) => this.sendJSON(d, dark, 500)));
 
-    for (const { startMs, endMs } of sorted) {
+    for (const { startMs, endMs, devices } of sorted) {
       const waitUntilStart = startTime + startMs - Date.now();
       if (waitUntilStart > 0) await sleep(Math.min(waitUntilStart, deadline - Date.now()));
       if (Date.now() >= deadline) break;
 
       const intervalDeadline = Math.min(startTime + endMs, deadline);
+      // undefined devices = all; named devices = filter to those only
+      const targets = devices?.length
+        ? this.devices.filter((d) => devices.includes(d.name))
+        : this.devices;
 
       while (Date.now() + FLASH_ON_MS < intervalDeadline) {
-        void Promise.allSettled(this.devices.map((d) => this.sendJSON(d, white, 500)));
+        void Promise.allSettled(targets.map((d) => this.sendJSON(d, white, 500)));
         await sleep(FLASH_ON_MS);
-        void Promise.allSettled(this.devices.map((d) => this.sendJSON(d, dark, 500)));
+        void Promise.allSettled(targets.map((d) => this.sendJSON(d, dark, 500)));
         const offMs = MIN_OFF_MS + Math.random() * (MAX_OFF_MS - MIN_OFF_MS);
         const remaining = intervalDeadline - Date.now();
         if (remaining > 0) await sleep(Math.min(offMs, remaining));

@@ -11,7 +11,7 @@ import { getEventSettings } from "./eventSettings.js";
 // const ALL_LIGHTS = [1, 2, 3, 4];
 
 export async function summonStorm(): Promise<void> {
-  const { volume, durationSec, videoSeekTime, flashCues } = getEventSettings().STORM;
+  const { volume, durationSec, videoSeekTime, flashCues, cueOffsetSec } = getEventSettings().STORM;
 
   if (videoSeekTime) await seekVideo(videoSeekTime);
 
@@ -26,10 +26,10 @@ export async function summonStorm(): Promise<void> {
   const { uri } = EVENTS.STORM;
   await playEffect(uri, snap, eventVolume);
 
-  // Sonos buffers ~500-700ms between the API call returning and audio actually
-  // coming out of the speakers. Shift the cue reference forward to compensate.
+  // SONOS_LATENCY_MS compensates for Sonos audio buffer delay (~600ms).
+  // cueOffsetSec is a user-configurable per-event nudge on top of that.
   const SONOS_LATENCY_MS = 600;
-  const audioStartTime = Date.now() + SONOS_LATENCY_MS;
+  const audioStartTime = Date.now() + SONOS_LATENCY_MS + (cueOffsetSec ?? 0) * 1000;
 
   try {
     await Promise.all([

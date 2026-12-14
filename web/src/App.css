@@ -1227,3 +1227,105 @@ h2.event-card-title {
   color: #555;
   text-align: center;
 }
+
+.cue-offset-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.cue-offset-label {
+  font-size: 0.85rem;
+  color: #aaa;
+  white-space: nowrap;
+}
+
+.cue-offset-input {
+  width: 5rem;
+  text-align: right;
+}
+
+.cue-offset-unit {
+  font-size: 0.85rem;
+  color: #aaa;
+}
+
+.cue-offset-hint {
+  font-size: 0.75rem;
+  color: #555;
+}
+
+.cue-detail-panel {
+  margin-top: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 6px;
+  border: 1px solid #2a2a2a;
+}
+
+.cue-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.cue-detail-delete {
+  background: transparent;
+  border: 1px solid #553333;
+  border-radius: 4px;
+  color: #c66;
+  font-size: 0.75rem;
+  padding: 0.2rem 0.5rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cue-detail-delete:hover {
+  background: rgba(200, 60, 60, 0.15);
+  border-color: #c66;
+  color: #e88;
+}
+
+.cue-devices {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+}
+
+.cue-devices__label {
+  font-size: 0.75rem;
+  color: #777;
+  flex-shrink: 0;
+}
+
+.cue-device-chip {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid #3a3a3a;
+  background: #242424;
+  color: #666;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  user-select: none;
+}
+
+.cue-device-chip--active {
+  background: rgba(255, 190, 0, 0.15);
+  border-color: rgba(255, 190, 0, 0.5);
+  color: #ffbe00;
+}
+
+.cue-device-chip:hover {
+  border-color: #666;
+  color: #aaa;
+}
+
+.cue-device-chip--active:hover {
+  background: rgba(255, 190, 0, 0.25);
+  border-color: rgba(255, 190, 0, 0.7);
+}

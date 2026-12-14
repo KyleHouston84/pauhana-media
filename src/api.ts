@@ -408,7 +408,7 @@ app.patch("/events/:type", (req: Request, res: Response): void => {
     return;
   }
 
-  const { volume, durationSec, videoSeekTime, enabled, wled, flashCues, govee } = req.body as Partial<RuntimeEventConfig>;
+  const { volume, durationSec, videoSeekTime, enabled, wled, flashCues, govee, cueOffsetSec } = req.body as Partial<RuntimeEventConfig>;
   const patch: Partial<RuntimeEventConfig> = {};
 
   if (volume !== undefined) {
@@ -454,6 +454,13 @@ app.patch("/events/:type", (req: Request, res: Response): void => {
     patch.wled = wled;
   }
   if (govee !== undefined) patch.govee = govee;
+  if (cueOffsetSec !== undefined) {
+    if (typeof cueOffsetSec !== "number") {
+      res.status(400).json({ ok: false, message: "cueOffsetSec must be a number" });
+      return;
+    }
+    patch.cueOffsetSec = cueOffsetSec;
+  }
   if (flashCues !== undefined) {
     if (!Array.isArray(flashCues) || !flashCues.every(
       (c) => c && typeof c === "object" && typeof c.startMs === "number" && typeof c.endMs === "number" && c.endMs > c.startMs,

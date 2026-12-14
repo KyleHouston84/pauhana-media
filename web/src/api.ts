@@ -181,7 +181,8 @@ export interface RuntimeEventConfig {
   enabled: boolean;
   wled: EventWLEDConfig;
   govee?: EventGoveeConfig;
-  flashCues?: Array<{ startMs: number; endMs: number }>;
+  flashCues?: Array<{ startMs: number; endMs: number; devices?: string[] }>;
+  cueOffsetSec?: number;
 }
 
 export async function getEvents(): Promise<{ ok: boolean; events: Record<string, RuntimeEventConfig> }> {

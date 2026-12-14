@@ -27,7 +27,8 @@ export interface RuntimeEventConfig {
   enabled: boolean;
   wled: EventWLEDConfig;
   govee?: EventGoveeConfig;
-  flashCues?: Array<{ startMs: number; endMs: number }>;  // strobe intervals from audio start; storm only
+  flashCues?: Array<{ startMs: number; endMs: number; devices?: string[] }>;  // strobe intervals from audio start; storm only
+  cueOffsetSec?: number;  // global timing offset applied to all cues at playback (+= fires later, -= fires earlier)
 }
 
 const DEFAULTS: Record<string, RuntimeEventConfig> = {

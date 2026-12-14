@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 interface Cue {
   startMs: number;
   endMs: number;
+  devices?: string[];  // undefined = all devices
 }
 
 interface CueWithId extends Cue {
@@ -20,6 +21,7 @@ interface CueTimelineProps {
   cues: Cue[];
   durationMs: number;
   audioSrc?: string;
+  availableDevices?: string[];
   onChange: (cues: Cue[]) => void;
   disabled?: boolean;
 }
@@ -40,7 +42,7 @@ function nextId(): string {
   return `cue-${++_idCounter}`;
 }
 
-export function CueTimeline({ cues, durationMs, audioSrc, onChange, disabled }: CueTimelineProps) {
+export function CueTimeline({ cues, durationMs, audioSrc, availableDevices, onChange, disabled }: CueTimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -120,7 +122,7 @@ export function CueTimeline({ cues, durationMs, audioSrc, onChange, disabled }: 
     const barW = Math.max(1, w / NUM_BINS);
     for (let i = 0; i < NUM_BINS; i++) {
       const h = Math.max(1, waveformBins[i] * 80 * 0.9);
-      ctx2d.fillRect(i * barW, (80 - h) / 2, barW - 0.5, h);
+      ctx2d.fillRect(i * barW, (80 - h) / 2, Math.max(barW - 0.5, 0.5), h);
     }
   }, [waveformBins, trackWidth]);
 
@@ -164,6 +166,9 @@ export function CueTimeline({ cues, durationMs, audioSrc, onChange, disabled }: 
     return null;
   };
 
+  const emit = (cues: CueWithId[]) =>
+    onChange(cues.map(({ startMs, endMs, devices }) => ({ startMs, endMs, devices })));
+
   const commit = (op: DragOp) => {
     if (op.type === "none") return;
 
@@ -175,7 +180,7 @@ export function CueTimeline({ cues, durationMs, audioSrc, onChange, disabled }: 
         const updated = [...localCues, newCue];
         setLocalCues(updated);
         setSelectedId(newCue.id);
-        onChange(updated.map(({ startMs, endMs }) => ({ startMs, endMs })));
+        emit(updated);
       }
       return;
     }
@@ -196,7 +201,21 @@ export function CueTimeline({ cues, durationMs, audioSrc, onChange, disabled }: 
       return c;
     });
     setLocalCues(updated);
-    onChange(updated.map(({ startMs, endMs }) => ({ startMs, endMs })));
+    emit(updated);
+  };
+
+  const toggleDevice = (cueId: string, deviceName: string) => {
+    const all = availableDevices ?? [];
+    const updated = localCues.map((c) => {
+      if (c.id !== cueId) return c;
+      const active = c.devices ?? all;
+      const isOn = active.includes(deviceName);
+      const next = isOn ? active.filter((n) => n !== deviceName) : [...active, deviceName];
+      // If all devices are active, store undefined (= "all") to keep it clean
+      return { ...c, devices: next.length === all.length ? undefined : next };
+    });
+    setLocalCues(updated);
+    emit(updated);
   };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -248,7 +267,7 @@ export function CueTimeline({ cues, durationMs, audioSrc, onChange, disabled }: 
     const updated = localCues.filter((c) => c.id !== id);
     setLocalCues(updated);
     setSelectedId(null);
-    onChange(updated.map(({ startMs, endMs }) => ({ startMs, endMs })));
+    emit(updated);
   };
 
   // Cursor
@@ -334,11 +353,40 @@ export function CueTimeline({ cues, durationMs, audioSrc, onChange, disabled }: 
       </div>
 
       {selectedCue ? (
-        <div className="cue-info">
-          <span>{formatMs(selectedCue.startMs)}</span>
-          <span className="cue-info__sep">→</span>
-          <span>{formatMs(selectedCue.endMs)}</span>
-          <span className="cue-info__dur">({((selectedCue.endMs - selectedCue.startMs) / 1000).toFixed(1)}s)</span>
+        <div className="cue-detail-panel">
+          <div className="cue-detail-header">
+            <div className="cue-info">
+              <span>{formatMs(selectedCue.startMs)}</span>
+              <span className="cue-info__sep">→</span>
+              <span>{formatMs(selectedCue.endMs)}</span>
+              <span className="cue-info__dur">({((selectedCue.endMs - selectedCue.startMs) / 1000).toFixed(1)}s)</span>
+            </div>
+            <button
+              className="cue-detail-delete"
+              onMouseDown={(e) => { e.stopPropagation(); deleteCue(selectedCue.id); }}
+              title="Delete cue"
+            >
+              Delete
+            </button>
+          </div>
+          {availableDevices && availableDevices.length > 0 && (
+            <div className="cue-devices">
+              <span className="cue-devices__label">Devices:</span>
+              {availableDevices.map((name) => {
+                const active = !selectedCue.devices || selectedCue.devices.includes(name);
+                return (
+                  <button
+                    key={name}
+                    className={`cue-device-chip${active ? " cue-device-chip--active" : ""}`}
+                    onMouseDown={(e) => e.stopPropagation()}
+                    onClick={() => toggleDevice(selectedCue.id, name)}
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       ) : localCues.length === 0 ? (
         <p className="cue-timeline__hint">Click and drag on the timeline to add a cue</p>

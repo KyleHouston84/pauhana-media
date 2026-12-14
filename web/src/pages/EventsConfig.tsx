@@ -31,6 +31,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
   const [assignments, setAssignments] = useState<EventWLEDDeviceAssignment[]>(config.wled?.devices ?? []);
   const [goveeAssignments, setGoveeAssignments] = useState<EventGoveeDeviceAssignment[]>(config.govee?.devices ?? []);
   const [flashCues, setFlashCues] = useState<Array<{ startMs: number; endMs: number }>>(config.flashCues ?? []);
+  const [cueOffsetSec, setCueOffsetSec] = useState(String(config.cueOffsetSec ?? 0));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -43,6 +44,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
     setAssignments(config.wled?.devices ?? []);
     setGoveeAssignments(config.govee?.devices ?? []);
     setFlashCues(config.flashCues ?? []);
+    setCueOffsetSec(String(config.cueOffsetSec ?? 0));
   }, [config]);
 
   const showMessage = (msg: string) => {
@@ -80,6 +82,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
     if (isNaN(dur) || dur < 1) { showMessage("Duration must be at least 1 second"); return; }
 
     const flashCuesToSave = flashCues.length > 0 ? flashCues : undefined;
+    const offsetNum = parseFloat(cueOffsetSec);
 
     setSaving(true);
     try {
@@ -91,6 +94,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
         wled: { devices: assignments },
         govee: { devices: goveeAssignments },
         flashCues: flashCuesToSave,
+        cueOffsetSec: isNaN(offsetNum) ? 0 : offsetNum,
       });
       showMessage("Saved");
     } catch {
@@ -191,9 +195,25 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
               cues={flashCues}
               durationMs={Math.max(Number(durationSec) * 1000, 1000)}
               audioSrc={meta.audioFile}
+              availableDevices={assignments.map((a) => a.name)}
               onChange={setFlashCues}
               disabled={saving}
             />
+            <div className="cue-offset-row">
+              <label className="cue-offset-label">Timing offset</label>
+              <input
+                type="number"
+                step="0.1"
+                min="-30"
+                max="30"
+                value={cueOffsetSec}
+                onChange={(e) => setCueOffsetSec(e.target.value)}
+                disabled={saving}
+                className="number-input cue-offset-input"
+              />
+              <span className="cue-offset-unit">s</span>
+              <span className="cue-offset-hint">(+ fires later, − fires earlier)</span>
+            </div>
           </div>
         </div>
       )}
