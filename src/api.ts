@@ -462,10 +462,17 @@ app.patch("/events/:type", (req: Request, res: Response): void => {
     patch.cueOffsetSec = cueOffsetSec;
   }
   if (flashCues !== undefined) {
-    if (!Array.isArray(flashCues) || !flashCues.every(
-      (c) => c && typeof c === "object" && typeof c.startMs === "number" && typeof c.endMs === "number" && c.endMs > c.startMs,
-    )) {
-      res.status(400).json({ ok: false, message: "flashCues must be an array of {startMs, endMs}" });
+    const isValidDevice = (d: unknown) =>
+      d && typeof d === "object" &&
+      typeof (d as Record<string, unknown>).name === "string" &&
+      typeof (d as Record<string, unknown>).effect === "string";
+    const isValid = Array.isArray(flashCues) && flashCues.every(
+      (c) => c && typeof c === "object" &&
+        typeof c.startMs === "number" && typeof c.endMs === "number" && c.endMs > c.startMs &&
+        (c.devices === undefined || (Array.isArray(c.devices) && c.devices.every(isValidDevice))),
+    );
+    if (!isValid) {
+      res.status(400).json({ ok: false, message: "flashCues must be an array of {startMs, endMs, devices?: [{name, effect}]}" });
       return;
     }
     patch.flashCues = flashCues;

@@ -30,7 +30,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
   const [videoSeekEnabled, setVideoSeekEnabled] = useState(config.videoSeekTime !== null);
   const [assignments, setAssignments] = useState<EventWLEDDeviceAssignment[]>(config.wled?.devices ?? []);
   const [goveeAssignments, setGoveeAssignments] = useState<EventGoveeDeviceAssignment[]>(config.govee?.devices ?? []);
-  const [flashCues, setFlashCues] = useState<Array<{ startMs: number; endMs: number }>>(config.flashCues ?? []);
+  const [flashCues, setFlashCues] = useState<Array<{ startMs: number; endMs: number; devices?: Array<{ name: string; effect: string }> }>>(config.flashCues ?? []);
   const [cueOffsetSec, setCueOffsetSec] = useState(String(config.cueOffsetSec ?? 0));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -43,7 +43,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
     setVideoSeekEnabled(config.videoSeekTime !== null);
     setAssignments(config.wled?.devices ?? []);
     setGoveeAssignments(config.govee?.devices ?? []);
-    setFlashCues(config.flashCues ?? []);
+    setFlashCues((config.flashCues ?? []) as Array<{ startMs: number; endMs: number; devices?: Array<{ name: string; effect: string }> }>);
     setCueOffsetSec(String(config.cueOffsetSec ?? 0));
   }, [config]);
 
@@ -67,12 +67,6 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
 
   const handleRemoveDevice = (deviceName: string) => {
     setAssignments((prev) => prev.filter((a) => a.name !== deviceName));
-  };
-
-  const handleChangeEffect = (deviceName: string, effect: string) => {
-    setAssignments((prev) =>
-      prev.map((a) => (a.name === deviceName ? { ...a, effect } : a)),
-    );
   };
 
   const handleSave = async () => {
@@ -194,7 +188,12 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
               cues={flashCues}
               durationMs={Math.max(Number(durationSec) * 1000, 1000)}
               audioSrc={meta.audioFile}
-              availableDevices={assignments.map((a) => a.name)}
+              deviceEffects={Object.fromEntries(
+                assignments.map((a) => [
+                  a.name,
+                  ["STORM_FLASH", ...Object.keys(allEffects)],
+                ])
+              )}
               onChange={setFlashCues}
               disabled={saving}
             />
@@ -223,28 +222,9 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
           <p className="placeholder-text">No devices assigned</p>
         ) : (
           <div className="assignment-list">
-            {assignments.map((assignment) => {
-              const compatibleEffects = getCompatibleEffects(assignment.name);
-              const isIncompatible = assignment.effect && !compatibleEffects.includes(assignment.effect);
-              return (
+            {assignments.map((assignment) => (
               <div key={assignment.name} className="assignment-item">
                 <span className="assignment-name">💡 {assignment.name}</span>
-                <select
-                  value={assignment.effect}
-                  onChange={(e) => handleChangeEffect(assignment.name, e.target.value)}
-                  disabled={saving}
-                  className="assignment-select"
-                >
-                  {compatibleEffects.length === 0 && !isIncompatible && (
-                    <option value="">No compatible effects — capture one first</option>
-                  )}
-                  {isIncompatible && (
-                    <option value={assignment.effect}>{assignment.effect} (incompatible)</option>
-                  )}
-                  {compatibleEffects.map((name) => (
-                    <option key={name} value={name}>{name}</option>
-                  ))}
-                </select>
                 <button
                   onClick={() => handleRemoveDevice(assignment.name)}
                   disabled={saving}
@@ -254,8 +234,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
                   ×
                 </button>
               </div>
-            );
-            })}
+            ))}
           </div>
         )}
 

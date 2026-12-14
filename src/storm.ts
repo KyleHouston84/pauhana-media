@@ -34,7 +34,7 @@ export async function summonStorm(): Promise<void> {
   try {
     await Promise.all([
       flashCues?.length
-        ? pauhanaWLED.flashAtCues(flashCues, durationSec * 1000, audioStartTime)
+        ? pauhanaWLED.playEffectsAtCues(flashCues, durationSec * 1000, audioStartTime)
         : pauhanaWLED.triggerStorm(),
       pauhanaGovee.triggerForEvent("STORM"),
     ]);

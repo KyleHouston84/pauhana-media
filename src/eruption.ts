@@ -31,7 +31,7 @@ export async function startEruption(): Promise<void> {
   try {
     await Promise.all([
       flashCues?.length
-        ? pauhanaWLED.runEffectsAtCues(flashCues, durationSec * 1000, getEventSettings().ERUPTION.wled.devices, audioStartTime)
+        ? pauhanaWLED.playEffectsAtCues(flashCues, durationSec * 1000, audioStartTime)
         : pauhanaWLED.volcanoGlow(),
       pauhanaGovee.triggerForEvent("ERUPTION"),
     ]);

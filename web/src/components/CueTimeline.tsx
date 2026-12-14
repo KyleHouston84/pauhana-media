@@ -1,9 +1,14 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 
+interface CueDevice {
+  name: string;
+  effect: string;
+}
+
 interface Cue {
   startMs: number;
   endMs: number;
-  devices?: string[];  // undefined = all devices
+  devices?: CueDevice[];
 }
 
 interface CueWithId extends Cue {
@@ -21,7 +26,8 @@ interface CueTimelineProps {
   cues: Cue[];
   durationMs: number;
   audioSrc?: string;
-  availableDevices?: string[];
+  // device name → list of compatible effects (should always include "STORM_FLASH" as first entry)
+  deviceEffects?: Record<string, string[]>;
   onChange: (cues: Cue[]) => void;
   disabled?: boolean;
 }
@@ -42,7 +48,7 @@ function nextId(): string {
   return `cue-${++_idCounter}`;
 }
 
-export function CueTimeline({ cues, durationMs, audioSrc, availableDevices, onChange, disabled }: CueTimelineProps) {
+export function CueTimeline({ cues, durationMs, audioSrc, deviceEffects, onChange, disabled }: CueTimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -176,6 +182,7 @@ export function CueTimeline({ cues, durationMs, audioSrc, availableDevices, onCh
       const start = Math.min(op.anchorMs, op.currentMs);
       const end = Math.max(op.anchorMs, op.currentMs);
       if (end - start >= MIN_CUE_MS) {
+        // New cues start with no devices — user adds them via the detail panel
         const newCue: CueWithId = { id: nextId(), startMs: Math.round(start), endMs: Math.round(end) };
         const updated = [...localCues, newCue];
         setLocalCues(updated);
@@ -205,14 +212,28 @@ export function CueTimeline({ cues, durationMs, audioSrc, availableDevices, onCh
   };
 
   const toggleDevice = (cueId: string, deviceName: string) => {
-    const all = availableDevices ?? [];
     const updated = localCues.map((c) => {
       if (c.id !== cueId) return c;
-      const active = c.devices ?? all;
-      const isOn = active.includes(deviceName);
-      const next = isOn ? active.filter((n) => n !== deviceName) : [...active, deviceName];
-      // If all devices are active, store undefined (= "all") to keep it clean
-      return { ...c, devices: next.length === all.length ? undefined : next };
+      const devices = c.devices ?? [];
+      const isOn = devices.some((d) => d.name === deviceName);
+      if (isOn) {
+        return { ...c, devices: devices.filter((d) => d.name !== deviceName) };
+      } else {
+        const defaultEffect = deviceEffects?.[deviceName]?.[0] ?? "STORM_FLASH";
+        return { ...c, devices: [...devices, { name: deviceName, effect: defaultEffect }] };
+      }
+    });
+    setLocalCues(updated);
+    emit(updated);
+  };
+
+  const setDeviceEffect = (cueId: string, deviceName: string, effect: string) => {
+    const updated = localCues.map((c) => {
+      if (c.id !== cueId) return c;
+      return {
+        ...c,
+        devices: (c.devices ?? []).map((d) => d.name === deviceName ? { ...d, effect } : d),
+      };
     });
     setLocalCues(updated);
     emit(updated);
@@ -288,6 +309,7 @@ export function CueTimeline({ cues, durationMs, audioSrc, availableDevices, onCh
   } : null;
 
   const selectedCue = displayCues.find((c) => c.id === selectedId) ?? null;
+  const availableDeviceNames = deviceEffects ? Object.keys(deviceEffects) : [];
 
   return (
     <div className="cue-timeline" ref={containerRef}>
@@ -369,22 +391,39 @@ export function CueTimeline({ cues, durationMs, audioSrc, availableDevices, onCh
               Delete
             </button>
           </div>
-          {availableDevices && availableDevices.length > 0 && (
+          {availableDeviceNames.length > 0 && (
             <div className="cue-devices">
               <span className="cue-devices__label">Devices:</span>
-              {availableDevices.map((name) => {
-                const active = !selectedCue.devices || selectedCue.devices.includes(name);
-                return (
-                  <button
-                    key={name}
-                    className={`cue-device-chip${active ? " cue-device-chip--active" : ""}`}
-                    onMouseDown={(e) => e.stopPropagation()}
-                    onClick={() => toggleDevice(selectedCue.id, name)}
-                  >
-                    {name}
-                  </button>
-                );
-              })}
+              <div className="cue-device-rows">
+                {availableDeviceNames.map((name) => {
+                  const activeDevice = selectedCue.devices?.find((d) => d.name === name);
+                  const isActive = !!activeDevice;
+                  const effects = deviceEffects?.[name] ?? ["STORM_FLASH"];
+                  return (
+                    <div key={name} className="cue-device-row">
+                      <button
+                        className={`cue-device-chip${isActive ? " cue-device-chip--active" : ""}`}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={() => toggleDevice(selectedCue.id, name)}
+                      >
+                        {name}
+                      </button>
+                      {isActive && (
+                        <select
+                          className="cue-device-effect"
+                          value={activeDevice.effect}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onChange={(e) => setDeviceEffect(selectedCue.id, name, e.target.value)}
+                        >
+                          {effects.map((eff) => (
+                            <option key={eff} value={eff}>{eff}</option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>
