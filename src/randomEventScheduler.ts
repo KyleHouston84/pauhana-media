@@ -33,7 +33,7 @@ export function scheduleRandomEvent(): void {
       if (snap.state === "playing") {
         const settings = getEventSettings();
         const enabledEvents = (Object.keys(EVENTS) as EventType[]).filter(
-          (type) => settings[type]?.enabled !== false,
+          (type) => settings[type]?.enabled !== false && !EVENTS[type].adminOnly,
         );
         if (enabledEvents.length === 0) {
           console.log("All events are disabled — skipping");

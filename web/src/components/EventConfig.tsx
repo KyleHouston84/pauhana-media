@@ -1,16 +1,18 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { getEvents, triggerStorm, triggerEruption } from "../api";
+import { getEvents, triggerStorm, triggerEruption, triggerTikiFinale } from "../api";
 import type { RuntimeEventConfig } from "../api";
 
 const EVENT_META: Record<string, { emoji: string; label: string }> = {
   STORM: { emoji: "🌩️", label: "Storm" },
   ERUPTION: { emoji: "🌋", label: "Eruption" },
+  TIKI_FINALE: { emoji: "🌺", label: "Tiki Finale" },
 };
 
 const TRIGGER_FNS: Record<string, () => Promise<{ ok: boolean; message: string }>> = {
   STORM: triggerStorm,
   ERUPTION: triggerEruption,
+  TIKI_FINALE: triggerTikiFinale,
 };
 
 export function EventConfig() {

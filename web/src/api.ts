@@ -67,6 +67,17 @@ export async function triggerEruption(): Promise<TriggerResponse> {
   return response.json();
 }
 
+export async function triggerTikiFinale(): Promise<TriggerResponse> {
+  const response = await fetch(`${API_BASE}/tiki-finale`, {
+    method: 'POST',
+    headers: {
+      'X-API-Key': API_KEY,
+    },
+  });
+  if (!response.ok) throw new Error('Failed to trigger Tiki Finale');
+  return response.json();
+}
+
 // Video Control Functions
 export async function playVideo(): Promise<VideoResponse> {
   const response = await fetch(`${API_BASE}/video/play`, {

@@ -1,5 +1,6 @@
 import { summonStorm } from "./storm.js";
 import { startEruption } from "./eruption.js";
+import { startTikiFinale } from "./tikiFinale.js";
 import { EVENTS } from "./common/constants.js";
 import { pauhanaWLED } from "./wled.js";
 import { resetScheduler } from "./randomEventScheduler.js";
@@ -48,6 +49,9 @@ export async function triggerEvent(
         break;
       case "ERUPTION":
         await startEruption();
+        break;
+      case "TIKI_FINALE":
+        await startTikiFinale();
         break;
       default:
         console.log(`🚨 Event ${type} type not found, unable to trigger event`);

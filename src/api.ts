@@ -36,7 +36,7 @@ app.use(express.json());
 // Custom middleware function to check headers
 app.use((req: Request, res: Response, next: NextFunction): void => {
   // Only check API key for protected API routes
-  const isProtectedRoute = req.path.startsWith("/storm") || req.path.startsWith("/erupt") || req.path.startsWith("/logs") || req.path.startsWith("/video") || req.path.startsWith("/settings") || req.path.startsWith("/wled") || req.path.startsWith("/events") || req.path.startsWith("/effects") || req.path.startsWith("/govee");
+  const isProtectedRoute = req.path.startsWith("/storm") || req.path.startsWith("/erupt") || req.path.startsWith("/tiki-finale") || req.path.startsWith("/logs") || req.path.startsWith("/video") || req.path.startsWith("/settings") || req.path.startsWith("/wled") || req.path.startsWith("/events") || req.path.startsWith("/effects") || req.path.startsWith("/govee");
 
   if (isProtectedRoute && req.headers["x-api-key"] !== API_KEY) {
     res.status(403).json({ ok: false });
@@ -112,6 +112,16 @@ app.post("/storm", async (_req: Request, res: Response): Promise<void> => {
     ok: true,
     message: "Storm summoned",
   });
+});
+
+// Trigger Tiki Finale
+app.post("/tiki-finale", async (_req: Request, res: Response): Promise<void> => {
+  if (isEventHappening()) {
+    res.status(409).json({ ok: false, message: "An event is already active" });
+    return;
+  }
+  triggerEvent("TIKI_FINALE");
+  res.json({ ok: true, message: "Tiki Finale started" });
 });
 
 // Trigger eruption
@@ -402,7 +412,7 @@ app.get("/events", (_req: Request, res: Response): void => {
 
 app.patch("/events/:type", (req: Request, res: Response): void => {
   const type = req.params.type as string;
-  const validTypes = ["STORM", "ERUPTION"];
+  const validTypes = Object.keys(getEventSettings());
   if (!validTypes.includes(type)) {
     res.status(400).json({ ok: false, message: `Unknown event type: ${type}` });
     return;

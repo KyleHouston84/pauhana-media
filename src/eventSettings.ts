@@ -51,6 +51,13 @@ const DEFAULTS: Record<string, RuntimeEventConfig> = {
     enabled: true,
     wled: { devices: [{ name: "WLED-Gledopto", effect: "RED" }] },
   },
+  TIKI_FINALE: {
+    volume: 10,
+    durationSec: 202,
+    videoSeekTime: null,
+    enabled: true,
+    wled: { devices: [] },
+  },
 };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

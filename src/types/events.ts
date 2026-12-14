@@ -1,4 +1,4 @@
-export type EventType = 'STORM' | 'ERUPTION';
+export type EventType = 'STORM' | 'ERUPTION' | 'TIKI_FINALE';
 
 export interface EventConfig {
   name: string;

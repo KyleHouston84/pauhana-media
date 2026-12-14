@@ -11,6 +11,7 @@ interface EventDetails {
   errorLog: string;
   endLog: string;
   uri: string;
+  adminOnly?: boolean;  // if true, excluded from random event scheduler
 }
 
 export const EVENTS: Record<EventType, EventDetails> = {
@@ -25,5 +26,12 @@ export const EVENTS: Record<EventType, EventDetails> = {
     errorLog: "Eruption error",
     endLog: "🌴 Eruption ended",
     uri: "http://pauhana-pi.local:9001/audio/eruption.mp3",
+  },
+  TIKI_FINALE: {
+    startLog: "🌺 Enchanted Tiki Finale started",
+    errorLog: "Tiki Finale error",
+    endLog: "🌴 Tiki Finale ended",
+    uri: "http://pauhana-pi.local:9001/audio/EnchantedTikiEnding.mp3",
+    adminOnly: true,
   },
 };

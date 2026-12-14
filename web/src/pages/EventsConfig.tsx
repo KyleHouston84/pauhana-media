@@ -8,6 +8,7 @@ import { CueTimeline } from "../components/CueTimeline";
 const EVENT_META: Record<string, { emoji: string; label: string; audioFile?: string }> = {
   STORM: { emoji: "🌩️", label: "Storm", audioFile: "/audio/thunderstorm.mp3" },
   ERUPTION: { emoji: "🌋", label: "Eruption", audioFile: "/audio/eruption.mp3" },
+  TIKI_FINALE: { emoji: "🌺", label: "Tiki Finale", audioFile: "/audio/EnchantedTikiEnding.mp3" },
 };
 
 interface EventCardProps {
