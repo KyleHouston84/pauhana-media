@@ -3,10 +3,11 @@ import { Link } from "react-router-dom";
 import { getEvents, updateEvent, getWLEDDevices, getEffectLibrary, getGoveeDevices, getGoveeEffects } from "../api";
 import type { RuntimeEventConfig, WLEDDevice, StoredEffect, EventWLEDDeviceAssignment, GoveeDevice, GoveeEffect, EventGoveeDeviceAssignment } from "../api";
 import "../App.css";
+import { CueTimeline } from "../components/CueTimeline";
 
-const EVENT_META: Record<string, { emoji: string; label: string }> = {
-  STORM: { emoji: "🌩️", label: "Storm" },
-  ERUPTION: { emoji: "🌋", label: "Eruption" },
+const EVENT_META: Record<string, { emoji: string; label: string; audioFile?: string }> = {
+  STORM: { emoji: "🌩️", label: "Storm", audioFile: "/audio/thunderstorm.mp3" },
+  ERUPTION: { emoji: "🌋", label: "Eruption", audioFile: "/audio/eruption.mp3" },
 };
 
 interface EventCardProps {
@@ -29,9 +30,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
   const [videoSeekEnabled, setVideoSeekEnabled] = useState(config.videoSeekTime !== null);
   const [assignments, setAssignments] = useState<EventWLEDDeviceAssignment[]>(config.wled?.devices ?? []);
   const [goveeAssignments, setGoveeAssignments] = useState<EventGoveeDeviceAssignment[]>(config.govee?.devices ?? []);
-  const [flashCuesInput, setFlashCuesInput] = useState(
-    (config.flashCues ?? []).map((c) => `${c.startMs / 1000}-${c.endMs / 1000}`).join(", ")
-  );
+  const [flashCues, setFlashCues] = useState<Array<{ startMs: number; endMs: number }>>(config.flashCues ?? []);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -43,7 +42,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
     setVideoSeekEnabled(config.videoSeekTime !== null);
     setAssignments(config.wled?.devices ?? []);
     setGoveeAssignments(config.govee?.devices ?? []);
-    setFlashCuesInput((config.flashCues ?? []).map((c) => `${c.startMs / 1000}-${c.endMs / 1000}`).join(", "));
+    setFlashCues(config.flashCues ?? []);
   }, [config]);
 
   const showMessage = (msg: string) => {
@@ -80,12 +79,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
     if (isNaN(vol) || vol < 0 || vol > 100) { showMessage("Volume must be 0–100"); return; }
     if (isNaN(dur) || dur < 1) { showMessage("Duration must be at least 1 second"); return; }
 
-    const flashCues = flashCuesInput.trim()
-      ? flashCuesInput.split(",").map((s) => {
-          const [start, end] = s.trim().split("-").map((v) => parseFloat(v.trim()));
-          return { startMs: Math.round(start * 1000), endMs: Math.round(end * 1000) };
-        }).filter((c) => !isNaN(c.startMs) && !isNaN(c.endMs) && c.endMs > c.startMs)
-      : undefined;
+    const flashCuesToSave = flashCues.length > 0 ? flashCues : undefined;
 
     setSaving(true);
     try {
@@ -96,7 +90,7 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
         videoSeekTime: videoSeekEnabled ? (videoSeekTime.trim() || null) : null,
         wled: { devices: assignments },
         govee: { devices: goveeAssignments },
-        flashCues,
+        flashCues: flashCuesToSave,
       });
       showMessage("Saved");
     } catch {
@@ -190,16 +184,15 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
         <div className="settings-section" style={{ marginTop: "1rem" }}>
           <div className="setting-item setting-item--stacked">
             <div className="setting-info">
-              <h3>Lightning Cues</h3>
-              <p className="setting-description">Seconds from audio start when all lights flash white (comma-separated). Leave empty to use strobe effect instead.</p>
+              <h3>Lighting Cues</h3>
+              <p className="setting-description">Click and drag on the waveform to add cues. Click a cue to select and delete it. Changes are saved when you click Save.</p>
             </div>
-            <input
-              type="text"
-              placeholder="e.g. 6-9, 15-18, 27-28, 49-52"
-              value={flashCuesInput}
-              onChange={(e) => setFlashCuesInput(e.target.value)}
+            <CueTimeline
+              cues={flashCues}
+              durationMs={Math.max(Number(durationSec) * 1000, 1000)}
+              audioSrc={meta.audioFile}
+              onChange={setFlashCues}
               disabled={saving}
-              className="full-width-input"
             />
           </div>
         </div>
