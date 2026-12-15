@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { getEvents, updateEvent, getWLEDDevices, getEffectLibrary, getGoveeDevices, getGoveeEffects } from "../api";
-import type { RuntimeEventConfig, WLEDDevice, StoredEffect, EventWLEDDeviceAssignment, GoveeDevice, GoveeEffect, EventGoveeDeviceAssignment } from "../api";
+import type { RuntimeEventConfig, WLEDDevice, StoredEffect, EventGoveeDeviceAssignment, GoveeDevice, GoveeEffect } from "../api";
 import "../App.css";
 import { CueTimeline } from "../components/CueTimeline";
 
@@ -10,6 +10,8 @@ const EVENT_META: Record<string, { emoji: string; label: string; audioFile?: str
   ERUPTION: { emoji: "🌋", label: "Eruption", audioFile: "/audio/eruption.mp3" },
   TIKI_FINALE: { emoji: "🌺", label: "Tiki Finale", audioFile: "/audio/EnchantedTikiEnding.mp3" },
 };
+
+type DeviceTrack = { deviceName: string; cues: Array<{ startMs: number; endMs: number; effect: string }> };
 
 interface EventCardProps {
   type: string;
@@ -29,9 +31,8 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
   const [durationSec, setDurationSec] = useState(String(config.durationSec));
   const [videoSeekTime, setVideoSeekTime] = useState(config.videoSeekTime ?? "");
   const [videoSeekEnabled, setVideoSeekEnabled] = useState(config.videoSeekTime !== null);
-  const [assignments, setAssignments] = useState<EventWLEDDeviceAssignment[]>(config.wled?.devices ?? []);
   const [goveeAssignments, setGoveeAssignments] = useState<EventGoveeDeviceAssignment[]>(config.govee?.devices ?? []);
-  const [flashCues, setFlashCues] = useState<Array<{ startMs: number; endMs: number; devices?: Array<{ name: string; effect: string }> }>>(config.flashCues ?? []);
+  const [deviceTracks, setDeviceTracks] = useState<DeviceTrack[]>(config.deviceTracks ?? []);
   const [cueOffsetSec, setCueOffsetSec] = useState(String(config.cueOffsetSec ?? 0));
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -42,9 +43,8 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
     setDurationSec(String(config.durationSec));
     setVideoSeekTime(config.videoSeekTime ?? "");
     setVideoSeekEnabled(config.videoSeekTime !== null);
-    setAssignments(config.wled?.devices ?? []);
     setGoveeAssignments(config.govee?.devices ?? []);
-    setFlashCues((config.flashCues ?? []) as Array<{ startMs: number; endMs: number; devices?: Array<{ name: string; effect: string }> }>);
+    setDeviceTracks(config.deviceTracks ?? []);
     setCueOffsetSec(String(config.cueOffsetSec ?? 0));
   }, [config]);
 
@@ -53,30 +53,12 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
     setTimeout(() => setMessage(""), 3000);
   };
 
-  const getCompatibleEffects = (deviceName: string): string[] => {
-    const device = allDevices.find((d) => d.name === deviceName);
-    return Object.entries(allEffects)
-      .filter(([, e]) => !e.capturedFromIp || e.capturedFromIp === device?.ip)
-      .map(([name]) => name);
-  };
-
-  const handleAddDevice = (deviceName: string) => {
-    if (!deviceName || assignments.some((a) => a.name === deviceName)) return;
-    const compatible = getCompatibleEffects(deviceName);
-    setAssignments((prev) => [...prev, { name: deviceName, effect: compatible[0] ?? "" }]);
-  };
-
-  const handleRemoveDevice = (deviceName: string) => {
-    setAssignments((prev) => prev.filter((a) => a.name !== deviceName));
-  };
-
   const handleSave = async () => {
     const vol = Number(volume);
     const dur = Number(durationSec);
     if (isNaN(vol) || vol < 0 || vol > 100) { showMessage("Volume must be 0–100"); return; }
     if (isNaN(dur) || dur < 1) { showMessage("Duration must be at least 1 second"); return; }
 
-    const flashCuesToSave = flashCues.length > 0 ? flashCues : undefined;
     const offsetNum = parseFloat(cueOffsetSec);
 
     setSaving(true);
@@ -86,9 +68,9 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
         volume: vol,
         durationSec: dur,
         videoSeekTime: videoSeekEnabled ? (videoSeekTime.trim() || null) : null,
-        wled: { devices: assignments },
+        wled: { devices: [] },
         govee: { devices: goveeAssignments },
-        flashCues: flashCuesToSave,
+        deviceTracks: deviceTracks.length > 0 ? deviceTracks : undefined,
         cueOffsetSec: isNaN(offsetNum) ? 0 : offsetNum,
       });
       showMessage("Saved");
@@ -99,9 +81,9 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
     }
   };
 
-  const unassignedDevices = allDevices.filter((d) => !assignments.some((a) => a.name === d.name));
   const unassignedGoveeDevices = goveeDevices.filter((d) => !goveeAssignments.some((a) => a.name === d.deviceName));
   const goveeEffectNames = Object.keys(goveeEffects);
+  const allEffectNames = ["STORM_FLASH", ...Object.keys(allEffects)];
 
   return (
     <div className="card">
@@ -180,78 +162,36 @@ function EventCard({ type, config, allDevices, allEffects, goveeDevices, goveeEf
       </div>
 
       <div className="settings-section" style={{ marginTop: "1rem" }}>
-          <div className="setting-item setting-item--stacked">
-            <div className="setting-info">
-              <h3>Lighting Cues</h3>
-              <p className="setting-description">Click and drag on the waveform to add cues. Click a cue to select and delete it. Changes are saved when you click Save.</p>
-            </div>
-            <CueTimeline
-              cues={flashCues}
-              durationMs={Math.max(Number(durationSec) * 1000, 1000)}
-              audioSrc={meta.audioFile}
-              deviceEffects={Object.fromEntries(
-                assignments.map((a) => [
-                  a.name,
-                  ["STORM_FLASH", ...Object.keys(allEffects)],
-                ])
-              )}
-              onChange={setFlashCues}
+        <div className="setting-item setting-item--stacked">
+          <div className="setting-info">
+            <h3>Lighting Cues</h3>
+            <p className="setting-description">Add a device track, then click and drag on the waveform to place cues. Click a cue to set its effect and timing. Changes are saved when you click Save.</p>
+          </div>
+          <CueTimeline
+            tracks={deviceTracks}
+            durationMs={Math.max(Number(durationSec) * 1000, 1000)}
+            audioSrc={meta.audioFile}
+            availableDevices={allDevices.map((d) => d.name)}
+            allEffects={allEffectNames}
+            onChange={setDeviceTracks}
+            disabled={saving}
+          />
+          <div className="cue-offset-row">
+            <label className="cue-offset-label">Timing offset</label>
+            <input
+              type="number"
+              step="0.1"
+              min="-30"
+              max="30"
+              value={cueOffsetSec}
+              onChange={(e) => setCueOffsetSec(e.target.value)}
               disabled={saving}
+              className="number-input cue-offset-input"
             />
-            <div className="cue-offset-row">
-              <label className="cue-offset-label">Timing offset</label>
-              <input
-                type="number"
-                step="0.1"
-                min="-30"
-                max="30"
-                value={cueOffsetSec}
-                onChange={(e) => setCueOffsetSec(e.target.value)}
-                disabled={saving}
-                className="number-input cue-offset-input"
-              />
-              <span className="cue-offset-unit">s</span>
-              <span className="cue-offset-hint">(+ fires later, − fires earlier)</span>
-            </div>
+            <span className="cue-offset-unit">s</span>
+            <span className="cue-offset-hint">(+ fires later, − fires earlier)</span>
           </div>
         </div>
-
-      <div className="wled-section">
-        <h3 className="wled-section-title">💡 WLED Devices</h3>
-
-        {assignments.length === 0 ? (
-          <p className="placeholder-text">No devices assigned</p>
-        ) : (
-          <div className="assignment-list">
-            {assignments.map((assignment) => (
-              <div key={assignment.name} className="assignment-item">
-                <span className="assignment-name">💡 {assignment.name}</span>
-                <button
-                  onClick={() => handleRemoveDevice(assignment.name)}
-                  disabled={saving}
-                  className="assignment-remove"
-                  title="Remove device"
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {unassignedDevices.length > 0 && (
-          <select
-            defaultValue=""
-            onChange={(e) => { handleAddDevice(e.target.value); e.target.value = ""; }}
-            disabled={saving}
-            className="add-device-select"
-          >
-            <option value="" disabled>+ Add device…</option>
-            {unassignedDevices.map((d) => (
-              <option key={d.ip} value={d.name}>{d.name} ({d.ip})</option>
-            ))}
-          </select>
-        )}
       </div>
 
       {goveeDevices.length > 0 && (

@@ -7,11 +7,11 @@ import { seekVideo } from "./video.js";
 import { getEventSettings } from "./eventSettings.js";
 
 export async function startTikiFinale(): Promise<void> {
-  const { volume, durationSec, videoSeekTime, flashCues, cueOffsetSec } = getEventSettings().TIKI_FINALE;
+  const { volume, durationSec, videoSeekTime, deviceTracks, cueOffsetSec } = getEventSettings().TIKI_FINALE;
 
   if (videoSeekTime) await seekVideo(videoSeekTime);
 
-  pauhanaWLED.assignZones({ ambient: getEventSettings().TIKI_FINALE.wled.devices.map((d) => d.name) });
+  pauhanaWLED.assignZones({ ambient: (deviceTracks ?? []).map((t) => t.deviceName) });
 
   const snap = await snapshotSonos();
   const eventVolume = Math.max(snap.volume, volume);
@@ -23,11 +23,12 @@ export async function startTikiFinale(): Promise<void> {
 
   const SONOS_LATENCY_MS = 600;
   const audioStartTime = Date.now() + SONOS_LATENCY_MS + (cueOffsetSec ?? 0) * 1000;
+  const hasCues = deviceTracks?.some((t) => t.cues.length > 0);
 
   try {
     await Promise.all([
-      flashCues?.length
-        ? pauhanaWLED.playEffectsAtCues(flashCues, durationSec * 1000, audioStartTime)
+      hasCues
+        ? pauhanaWLED.playEffectsAtCues(deviceTracks!, durationSec * 1000, audioStartTime)
         : sleep(durationSec * 1000),
       pauhanaGovee.triggerForEvent("TIKI_FINALE"),
     ]);

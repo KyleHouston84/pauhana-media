@@ -149,12 +149,12 @@ export class PauHanaWLED {
     console.log("WLED Storm triggered!");
   }
 
-  // Run cue-timed WLED effects. Each cue device specifies its own effect:
-  // "STORM_FLASH" = rapid white/black strobe for that device during the cue;
-  // any other name = look up in effect library and apply for the cue duration.
-  // Devices not listed in any cue are never touched (stay in current state).
+  // Run per-device-track cue effects.
+  // STORM_FLASH devices are synchronized via a single global coordinator loop so
+  // all actively-flashing devices receive white/dark signals in the same
+  // Promise.allSettled call. Non-STORM_FLASH cues run per-device independently.
   async playEffectsAtCues(
-    intervals: Array<{ startMs: number; endMs: number; devices?: Array<{ name: string; effect: string }> }>,
+    tracks: Array<{ deviceName: string; cues: Array<{ startMs: number; endMs: number; effect: string }> }>,
     durationMs: number,
     startTime = Date.now(),
   ): Promise<void> {
@@ -162,8 +162,6 @@ export class PauHanaWLED {
     const MIN_OFF_MS = 60;
     const MAX_OFF_MS = 180;
 
-    // Solid black via color — keeps WLED in "on" state so it never restores
-    // its saved effect on power cycle.
     const dark: WLEDState = {
       on: true, bri: 255, transition: 0,
       seg: [
@@ -182,75 +180,79 @@ export class PauHanaWLED {
     };
 
     const deadline = startTime + durationMs;
-    const sorted = [...intervals].sort((a, b) => a.startMs - b.startMs);
+    const activeTracks = tracks.filter((t) => t.cues.length > 0);
 
-    // Only pre-darken devices that actually participate in at least one cue.
-    // All other devices are left completely untouched for the whole event.
-    const participantNames = new Set(
-      sorted.filter((i) => i.devices?.length).flatMap((i) => i.devices!.map((d) => d.name)),
-    );
-    const participants = this.devices.filter((d) => participantNames.has(d.name));
+    if (activeTracks.length === 0) {
+      const remaining = deadline - Date.now();
+      if (remaining > 0) await sleep(remaining);
+      return;
+    }
+
+    // Pre-darken all participating devices upfront
+    const participants = activeTracks
+      .map((t) => this.devices.find((d) => d.name === t.deviceName))
+      .filter((d): d is WLEDDevice => d !== undefined);
     if (participants.length > 0) {
       await Promise.allSettled(participants.map((d) => this.sendJSON(d, dark, 500)));
     }
 
-    for (const { startMs, endMs, devices } of sorted) {
-      if (!devices?.length) continue;
+    // Global STORM_FLASH coordinator — all devices that have an active STORM_FLASH
+    // cue at the current moment receive white/dark in the same allSettled call so
+    // they flash in unison regardless of when their individual cue intervals started.
+    const flashCoordinator = async () => {
+      while (Date.now() < deadline) {
+        const elapsed = Date.now() - startTime;
+        const flashDevices = activeTracks
+          .filter((t) =>
+            t.cues.some(
+              (c) => c.effect === "STORM_FLASH" && elapsed >= c.startMs && elapsed < c.endMs,
+            ),
+          )
+          .map((t) => this.devices.find((d) => d.name === t.deviceName))
+          .filter((d): d is WLEDDevice => d !== undefined);
 
-      const waitUntilStart = startTime + startMs - Date.now();
-      if (waitUntilStart > 0) await sleep(Math.min(waitUntilStart, deadline - Date.now()));
-      if (Date.now() >= deadline) break;
+        if (flashDevices.length === 0) {
+          await sleep(50);
+          continue;
+        }
 
-      const intervalDeadline = Math.min(startTime + endMs, deadline);
-
-      const flashTargets = devices
-        .filter((d) => d.effect === "STORM_FLASH")
-        .map((d) => this.devices.find((dev) => dev.name === d.name))
-        .filter((d): d is WLEDDevice => d !== undefined);
-
-      const effectTargets = devices.filter((d) => d.effect !== "STORM_FLASH");
-
-      // Apply sustained effects for non-flash devices
-      await Promise.allSettled(effectTargets.map((d) => {
-        const dev = this.devices.find((dev) => dev.name === d.name);
-        if (!dev) return Promise.resolve();
-        const effectState = (getEffect(d.effect)?.state ?? RED) as unknown as WLEDState;
-        return this.sendJSON(dev, effectState, 500);
-      }));
-
-      // Flash loop and duration wait run concurrently
-      await Promise.all([
-        (async () => {
-          if (!flashTargets.length) return;
-          while (Date.now() + FLASH_ON_MS < intervalDeadline) {
-            void Promise.allSettled(flashTargets.map((d) => this.sendJSON(d, white, 500)));
-            await sleep(FLASH_ON_MS);
-            void Promise.allSettled(flashTargets.map((d) => this.sendJSON(d, dark, 500)));
-            const offMs = MIN_OFF_MS + Math.random() * (MAX_OFF_MS - MIN_OFF_MS);
-            const remaining = intervalDeadline - Date.now();
-            if (remaining > 0) await sleep(Math.min(offMs, remaining));
-          }
-        })(),
-        (async () => {
-          const remaining = intervalDeadline - Date.now();
-          if (remaining > 0) await sleep(remaining);
-        })(),
-      ]);
-
-      // Darken all targeted devices after the cue ends
-      if (Date.now() < deadline) {
-        const allTargets = [
-          ...flashTargets,
-          ...effectTargets
-            .map((d) => this.devices.find((dev) => dev.name === d.name))
-            .filter((d): d is WLEDDevice => d !== undefined),
-        ];
-        await Promise.allSettled(allTargets.map((d) => this.sendJSON(d, dark, 500)));
+        void Promise.allSettled(flashDevices.map((d) => this.sendJSON(d, white, 500)));
+        await sleep(FLASH_ON_MS);
+        void Promise.allSettled(flashDevices.map((d) => this.sendJSON(d, dark, 500)));
+        const offMs = MIN_OFF_MS + Math.random() * (MAX_OFF_MS - MIN_OFF_MS);
+        const rem = deadline - Date.now();
+        if (rem > 0) await sleep(Math.min(offMs, rem));
       }
-    }
+    };
 
-    const remaining = deadline - Date.now();
-    if (remaining > 0) await sleep(remaining);
+    // Per-device loops for non-STORM_FLASH cues only — independent, no sync needed
+    const deviceLoops = activeTracks.map(async (track) => {
+      const device = this.devices.find((d) => d.name === track.deviceName);
+      if (!device) return;
+
+      const nonFlashCues = track.cues
+        .filter((c) => c.effect !== "STORM_FLASH")
+        .sort((a, b) => a.startMs - b.startMs);
+
+      for (const cue of nonFlashCues) {
+        const waitUntilStart = startTime + cue.startMs - Date.now();
+        if (waitUntilStart > 0) await sleep(Math.min(waitUntilStart, deadline - Date.now()));
+        if (Date.now() >= deadline) break;
+
+        const effectState = (getEffect(cue.effect)?.state ?? RED) as unknown as WLEDState;
+        await this.sendJSON(device, effectState, 500);
+
+        const cueDeadline = Math.min(startTime + cue.endMs, deadline);
+        const rem = cueDeadline - Date.now();
+        if (rem > 0) await sleep(rem);
+
+        if (Date.now() < deadline) {
+          void this.sendJSON(device, dark, 500);
+        }
+      }
+    });
+
+    await Promise.all([flashCoordinator(), ...deviceLoops]);
     console.log("WLED effect cues complete");
   }
 

@@ -11,11 +11,11 @@ import { getEventSettings } from "./eventSettings.js";
 // const ALL_LIGHTS = [1, 2, 3, 4];
 
 export async function summonStorm(): Promise<void> {
-  const { volume, durationSec, videoSeekTime, flashCues, cueOffsetSec } = getEventSettings().STORM;
+  const { volume, durationSec, videoSeekTime, deviceTracks, cueOffsetSec } = getEventSettings().STORM;
 
   if (videoSeekTime) await seekVideo(videoSeekTime);
 
-  pauhanaWLED.assignZones({ storm: getEventSettings().STORM.wled.devices.map((d) => d.name) });
+  pauhanaWLED.assignZones({ storm: (deviceTracks ?? []).map((t) => t.deviceName) });
 
   const snap = await snapshotSonos();
   const eventVolume = Math.max(snap.volume, volume);
@@ -30,16 +30,17 @@ export async function summonStorm(): Promise<void> {
   // cueOffsetSec is a user-configurable per-event nudge on top of that.
   const SONOS_LATENCY_MS = 600;
   const audioStartTime = Date.now() + SONOS_LATENCY_MS + (cueOffsetSec ?? 0) * 1000;
+  const hasCues = deviceTracks?.some((t) => t.cues.length > 0);
 
   try {
     await Promise.all([
-      flashCues?.length
-        ? pauhanaWLED.playEffectsAtCues(flashCues, durationSec * 1000, audioStartTime)
+      hasCues
+        ? pauhanaWLED.playEffectsAtCues(deviceTracks!, durationSec * 1000, audioStartTime)
         : pauhanaWLED.triggerStorm(),
       pauhanaGovee.triggerForEvent("STORM"),
     ]);
 
-    if (!flashCues?.length) await sleep(durationSec * 1000);
+    if (!hasCues) await sleep(durationSec * 1000);
 
     await sonos.selectQueue();
     if (snap.track?.uri) {

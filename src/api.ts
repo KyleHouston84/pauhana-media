@@ -14,7 +14,7 @@ import { seekVideo, pauseVideo, playVideo, getVideoPosition } from "./video.js";
 import { isRandomEventsEnabled, enableRandomEvents, disableRandomEvents, getNextEventTime } from "./randomEventScheduler.js";
 import { pauhanaWLED } from "./wled.js";
 import { getEventSettings, updateEventSetting } from "./eventSettings.js";
-import type { RuntimeEventConfig } from "./eventSettings.js";
+import type { RuntimeEventConfig, DeviceTrack } from "./eventSettings.js";
 import { getEffects, saveEffect, updateEffect, deleteEffect } from "./effectLibrary.js";
 import { pauhanaGovee } from "./govee.js";
 import { getGoveeEffects, saveGoveeEffect, updateGoveeEffect, deleteGoveeEffect } from "./goveeEffects.js";
@@ -418,7 +418,7 @@ app.patch("/events/:type", (req: Request, res: Response): void => {
     return;
   }
 
-  const { volume, durationSec, videoSeekTime, enabled, wled, flashCues, govee, cueOffsetSec } = req.body as Partial<RuntimeEventConfig>;
+  const { volume, durationSec, videoSeekTime, enabled, wled, deviceTracks, govee, cueOffsetSec } = req.body as Partial<RuntimeEventConfig> & { deviceTracks?: unknown };
   const patch: Partial<RuntimeEventConfig> = {};
 
   if (volume !== undefined) {
@@ -471,21 +471,24 @@ app.patch("/events/:type", (req: Request, res: Response): void => {
     }
     patch.cueOffsetSec = cueOffsetSec;
   }
-  if (flashCues !== undefined) {
-    const isValidDevice = (d: unknown) =>
-      d && typeof d === "object" &&
-      typeof (d as Record<string, unknown>).name === "string" &&
-      typeof (d as Record<string, unknown>).effect === "string";
-    const isValid = Array.isArray(flashCues) && flashCues.every(
-      (c) => c && typeof c === "object" &&
-        typeof c.startMs === "number" && typeof c.endMs === "number" && c.endMs > c.startMs &&
-        (c.devices === undefined || (Array.isArray(c.devices) && c.devices.every(isValidDevice))),
+  if (deviceTracks !== undefined) {
+    const isValidCue = (c: unknown) =>
+      c && typeof c === "object" &&
+      typeof (c as Record<string, unknown>).startMs === "number" &&
+      typeof (c as Record<string, unknown>).endMs === "number" &&
+      ((c as Record<string, unknown>).endMs as number) > ((c as Record<string, unknown>).startMs as number) &&
+      typeof (c as Record<string, unknown>).effect === "string";
+    const isValid = Array.isArray(deviceTracks) && (deviceTracks as unknown[]).every(
+      (t) => t && typeof t === "object" &&
+        typeof (t as Record<string, unknown>).deviceName === "string" &&
+        Array.isArray((t as Record<string, unknown>).cues) &&
+        ((t as Record<string, unknown>).cues as unknown[]).every(isValidCue),
     );
     if (!isValid) {
-      res.status(400).json({ ok: false, message: "flashCues must be an array of {startMs, endMs, devices?: [{name, effect}]}" });
+      res.status(400).json({ ok: false, message: "deviceTracks must be an array of {deviceName, cues: [{startMs, endMs, effect}]}" });
       return;
     }
-    patch.flashCues = flashCues;
+    patch.deviceTracks = deviceTracks as DeviceTrack[];
   }
 
   const updated = updateEventSetting(type as string, patch);

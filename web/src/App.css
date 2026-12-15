@@ -1589,3 +1589,113 @@ h2.event-card-title {
   font-size: 0.75rem;
   color: #666;
 }
+
+/* Multi-track layout */
+.cue-axis-wrapper {
+  padding-left: 128px;
+  padding-right: 28px;
+  margin-bottom: 2px;
+}
+
+.cue-track-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: relative;
+}
+
+.cue-track-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.cue-track-label {
+  width: 128px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding-right: 0.5rem;
+  font-size: 0.75rem;
+  color: #aaa;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cue-track {
+  flex: 1;
+  position: relative;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #111;
+  border: 1px solid #2a2a2a;
+  cursor: crosshair;
+  min-height: 64px;
+}
+
+.cue-track__canvas {
+  display: block;
+  width: 100%;
+}
+
+.cue-track__cues {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cue-track-remove {
+  width: 28px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: #444;
+  font-size: 1.1rem;
+  cursor: pointer;
+  padding: 0;
+  transition: color 0.15s;
+  line-height: 1;
+}
+
+.cue-track-remove:hover {
+  color: #c66;
+}
+
+.cue-add-device {
+  margin-top: 6px;
+}
+
+.cue-add-device-select {
+  background: #1a1a1a;
+  border: 1px dashed #3a3a3a;
+  border-radius: 4px;
+  color: #666;
+  font-size: 0.78rem;
+  padding: 0.3rem 0.5rem;
+  cursor: pointer;
+  outline: none;
+}
+
+.cue-add-device-select:hover {
+  border-color: #555;
+  color: #aaa;
+}
+
+.cue-effect-select {
+  background: #1a1a1a;
+  border: 1px solid #3a3a3a;
+  border-radius: 4px;
+  color: #ccc;
+  font-size: 0.78rem;
+  padding: 0.2rem 0.4rem;
+  cursor: pointer;
+  outline: none;
+  flex: 1;
+}
+
+.cue-effect-select:focus {
+  border-color: rgba(255, 190, 0, 0.5);
+}

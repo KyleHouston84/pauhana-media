@@ -1,83 +1,92 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 
-interface CueDevice {
-  name: string;
+interface DeviceCue {
+  startMs: number;
+  endMs: number;
   effect: string;
 }
 
-interface Cue {
-  startMs: number;
-  endMs: number;
-  devices?: CueDevice[];
+interface DeviceTrackData {
+  deviceName: string;
+  cues: DeviceCue[];
 }
 
-interface CueWithId extends Cue {
+interface CueTimelineProps {
+  tracks: DeviceTrackData[];
+  durationMs: number;
+  audioSrc?: string;
+  availableDevices: string[];
+  allEffects: string[];
+  onChange: (tracks: DeviceTrackData[]) => void;
+  disabled?: boolean;
+}
+
+interface DeviceCueWithId extends DeviceCue {
   id: string;
+}
+
+interface LocalTrack {
+  deviceName: string;
+  cues: DeviceCueWithId[];
 }
 
 type DragOp =
   | { type: "none" }
-  | { type: "new"; anchorMs: number; currentMs: number }
-  | { type: "move"; id: string; origStart: number; origEnd: number; anchorMs: number; currentMs: number }
-  | { type: "resize-left"; id: string; origEnd: number; currentMs: number }
-  | { type: "resize-right"; id: string; origStart: number; currentMs: number };
+  | { type: "new"; deviceName: string; anchorMs: number; currentMs: number }
+  | { type: "move"; deviceName: string; id: string; origStart: number; origEnd: number; anchorMs: number; currentMs: number }
+  | { type: "resize-left"; deviceName: string; id: string; origEnd: number; currentMs: number }
+  | { type: "resize-right"; deviceName: string; id: string; origStart: number; currentMs: number };
 
-interface CueTimelineProps {
-  cues: Cue[];
-  durationMs: number;
-  audioSrc?: string;
-  deviceEffects?: Record<string, string[]>;
-  onChange: (cues: Cue[]) => void;
-  disabled?: boolean;
-}
-
-const NUM_BINS = 600;
+const TRACK_HEIGHT = 64;
+const MODAL_TRACK_HEIGHT = 120;
+const LABEL_WIDTH = 128;
+const REMOVE_BTN_WIDTH = 28;
 const MIN_CUE_MS = 300;
 const HANDLE_PX = 8;
-const INLINE_HEIGHT = 80;
-const MODAL_HEIGHT = 220;
-
-function formatMs(ms: number): string {
-  const totalSec = ms / 1000;
-  const m = Math.floor(totalSec / 60);
-  const s = (totalSec % 60).toFixed(1).padStart(4, "0");
-  return `${m}:${s}`;
-}
+const NUM_BINS = 600;
 
 let _idCounter = 0;
 function nextId(): string {
   return `cue-${++_idCounter}`;
 }
 
-export function CueTimeline({ cues, durationMs, audioSrc, deviceEffects, onChange, disabled }: CueTimelineProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
+function formatMs(ms: number): string {
+  const s = ms / 1000;
+  const m = Math.floor(s / 60);
+  const sec = (s % 60).toFixed(1).padStart(4, "0");
+  return `${m}:${sec}`;
+}
 
-  const inlineTrackRef = useRef<HTMLDivElement>(null);
-  const inlineCanvasRef = useRef<HTMLCanvasElement>(null);
-  const modalTrackRef = useRef<HTMLDivElement>(null);
-  const modalCanvasRef = useRef<HTMLCanvasElement>(null);
-
-  const [localCues, setLocalCues] = useState<CueWithId[]>(() =>
-    cues.map((c) => ({ ...c, id: nextId() }))
+export function CueTimeline({ tracks, durationMs, audioSrc, availableDevices, allEffects, onChange, disabled }: CueTimelineProps) {
+  const [localTracks, setLocalTracks] = useState<LocalTrack[]>(() =>
+    tracks.map((t) => ({ deviceName: t.deviceName, cues: t.cues.map((c) => ({ ...c, id: nextId() })) }))
   );
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [dragOp, setDragOp] = useState<DragOp>({ type: "none" });
+  const [selectedCue, setSelectedCue] = useState<{ deviceName: string; cueId: string } | null>(null);
   const [waveformBins, setWaveformBins] = useState<Float32Array | null>(null);
   const [waveformLoading, setWaveformLoading] = useState(false);
-  const [inlineTrackWidth, setInlineTrackWidth] = useState(0);
+  const [trackWidth, setTrackWidth] = useState(0);
   const [modalTrackWidth, setModalTrackWidth] = useState(0);
-  const [hoverCursor, setHoverCursor] = useState<string>("crosshair");
   const [expanded, setExpanded] = useState(false);
+
+  // Refs for canvas drawing
+  const canvasRefs = useRef<Map<string, HTMLCanvasElement>>(new Map());
+  const modalCanvasRefs = useRef<Map<string, HTMLCanvasElement>>(new Map());
+
+  // Sizing refs — hidden divs that mirror the flex:1 track layout
+  const sizeRef = useRef<HTMLDivElement>(null);
+  const modalSizeRef = useRef<HTMLDivElement>(null);
+
+  // Ref to the dragged track element, for position calculations in container handlers
+  const draggedTrackEl = useRef<HTMLDivElement | null>(null);
 
   // Load waveform
   useEffect(() => {
     if (!audioSrc) return;
     let cancelled = false;
     let ctx: AudioContext | null = null;
-
     setWaveformLoading(true);
     setWaveformBins(null);
-
     (async () => {
       try {
         const res = await fetch(audioSrc);
@@ -99,13 +108,12 @@ export function CueTimeline({ cues, durationMs, audioSrc, deviceEffects, onChang
         }
         if (!cancelled) setWaveformBins(bins);
       } catch {
-        // waveform optional — silent failure
+        // waveform optional
       } finally {
         ctx?.close();
         if (!cancelled) setWaveformLoading(false);
       }
     })();
-
     return () => { cancelled = true; };
   }, [audioSrc]);
 
@@ -126,35 +134,38 @@ export function CueTimeline({ cues, durationMs, audioSrc, deviceEffects, onChang
     }
   }, [waveformBins]);
 
+  // Redraw all inline canvases
   useEffect(() => {
-    drawToCanvas(inlineCanvasRef.current, inlineTrackWidth, INLINE_HEIGHT);
-  }, [drawToCanvas, inlineTrackWidth]);
+    for (const [, canvas] of canvasRefs.current) {
+      drawToCanvas(canvas, trackWidth, TRACK_HEIGHT);
+    }
+  }, [drawToCanvas, trackWidth]);
 
+  // Redraw all modal canvases
   useEffect(() => {
-    if (expanded) drawToCanvas(modalCanvasRef.current, modalTrackWidth, MODAL_HEIGHT);
+    if (!expanded) return;
+    for (const [, canvas] of modalCanvasRefs.current) {
+      drawToCanvas(canvas, modalTrackWidth, MODAL_TRACK_HEIGHT);
+    }
   }, [drawToCanvas, modalTrackWidth, expanded]);
 
-  // ResizeObserver for inline track
+  // ResizeObserver for inline track width sizer
   useEffect(() => {
-    if (!inlineTrackRef.current) return;
-    const ro = new ResizeObserver((entries) => {
-      setInlineTrackWidth(entries[0].contentRect.width);
-    });
-    ro.observe(inlineTrackRef.current);
+    if (!sizeRef.current) return;
+    const ro = new ResizeObserver((entries) => setTrackWidth(entries[0].contentRect.width));
+    ro.observe(sizeRef.current);
     return () => ro.disconnect();
   }, []);
 
-  // ResizeObserver for modal track (re-runs when expanded opens)
+  // ResizeObserver for modal track width sizer
   useEffect(() => {
-    if (!expanded || !modalTrackRef.current) return;
-    const ro = new ResizeObserver((entries) => {
-      setModalTrackWidth(entries[0].contentRect.width);
-    });
-    ro.observe(modalTrackRef.current);
+    if (!expanded || !modalSizeRef.current) return;
+    const ro = new ResizeObserver((entries) => setModalTrackWidth(entries[0].contentRect.width));
+    ro.observe(modalSizeRef.current);
     return () => ro.disconnect();
   }, [expanded]);
 
-  // Lock body scroll and handle Escape when modal is open
+  // Body scroll lock + Escape when modal open
   useEffect(() => {
     document.body.style.overflow = expanded ? "hidden" : "";
     return () => { document.body.style.overflow = ""; };
@@ -167,10 +178,36 @@ export function CueTimeline({ cues, durationMs, audioSrc, deviceEffects, onChang
     return () => window.removeEventListener("keydown", onKey);
   }, [expanded]);
 
-  // Compute displayCues from localCues + dragOp
-  const displayCues = useMemo((): CueWithId[] => {
-    if (dragOp.type === "none" || dragOp.type === "new") return localCues;
-    return localCues.map((c) => {
+  const emit = (lt: LocalTrack[]) => {
+    onChange(lt.map(({ deviceName, cues }) => ({
+      deviceName,
+      cues: cues.map(({ startMs, endMs, effect }) => ({ startMs, endMs, effect })),
+    })));
+  };
+
+  const activeTrackWidth = expanded ? modalTrackWidth : trackWidth;
+
+  const getEventMsFromEl = (clientX: number, el: HTMLDivElement, w: number): number => {
+    const rect = el.getBoundingClientRect();
+    return Math.max(0, Math.min(durationMs, ((clientX - rect.left) / w) * durationMs));
+  };
+
+  const hitTest = (ms: number, cues: DeviceCueWithId[], w: number) => {
+    const threshMs = (HANDLE_PX / w) * durationMs;
+    for (let i = cues.length - 1; i >= 0; i--) {
+      const c = cues[i];
+      if (ms >= c.startMs - threshMs && ms <= c.startMs + threshMs) return { type: "handle-left" as const, cue: c };
+      if (ms >= c.endMs - threshMs && ms <= c.endMs + threshMs) return { type: "handle-right" as const, cue: c };
+      if (ms > c.startMs && ms < c.endMs) return { type: "body" as const, cue: c };
+    }
+    return null;
+  };
+
+  const displayCuesFor = (deviceName: string): DeviceCueWithId[] => {
+    const track = localTracks.find((t) => t.deviceName === deviceName);
+    if (!track) return [];
+    if (dragOp.type === "none" || dragOp.deviceName !== deviceName) return track.cues;
+    return track.cues.map((c) => {
       if (dragOp.type === "move" && c.id === dragOp.id) {
         const delta = dragOp.currentMs - dragOp.anchorMs;
         const dur = dragOp.origEnd - dragOp.origStart;
@@ -185,224 +222,304 @@ export function CueTimeline({ cues, durationMs, audioSrc, deviceEffects, onChang
       }
       return c;
     });
-  }, [localCues, dragOp, durationMs]);
-
-  // expanded state drives which track ref/width is "active" for mouse events
-  const activeTrackRef = expanded ? modalTrackRef : inlineTrackRef;
-  const activeTrackWidth = expanded ? modalTrackWidth : inlineTrackWidth;
-
-  const getEventMs = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = activeTrackRef.current!.getBoundingClientRect();
-    return Math.max(0, Math.min(durationMs, ((e.clientX - rect.left) / activeTrackWidth) * durationMs));
   };
 
-  const hitTest = (ms: number): { type: "handle-left" | "handle-right" | "body"; cue: CueWithId } | null => {
-    const threshMs = (HANDLE_PX / activeTrackWidth) * durationMs;
-    for (let i = displayCues.length - 1; i >= 0; i--) {
-      const c = displayCues[i];
-      if (ms >= c.startMs - threshMs && ms <= c.startMs + threshMs) return { type: "handle-left", cue: c };
-      if (ms >= c.endMs - threshMs && ms <= c.endMs + threshMs) return { type: "handle-right", cue: c };
-      if (ms > c.startMs && ms < c.endMs) return { type: "body", cue: c };
-    }
-    return null;
-  };
-
-  const emit = (cues: CueWithId[]) =>
-    onChange(cues.map(({ startMs, endMs, devices }) => ({ startMs, endMs, devices })));
-
-  const commit = (op: DragOp) => {
+  const commitDrag = (op: DragOp) => {
     if (op.type === "none") return;
-
     if (op.type === "new") {
       const start = Math.min(op.anchorMs, op.currentMs);
       const end = Math.max(op.anchorMs, op.currentMs);
-      if (end - start >= MIN_CUE_MS) {
-        const newCue: CueWithId = { id: nextId(), startMs: Math.round(start), endMs: Math.round(end) };
-        const updated = [...localCues, newCue];
-        setLocalCues(updated);
-        setSelectedId(newCue.id);
-        emit(updated);
-      }
+      if (end - start < MIN_CUE_MS) return;
+      const newCue: DeviceCueWithId = {
+        id: nextId(),
+        startMs: Math.round(start),
+        endMs: Math.round(end),
+        effect: allEffects[0] ?? "STORM_FLASH",
+      };
+      const updated = localTracks.map((t) =>
+        t.deviceName === op.deviceName ? { ...t, cues: [...t.cues, newCue] } : t
+      );
+      setLocalTracks(updated);
+      setSelectedCue({ deviceName: op.deviceName, cueId: newCue.id });
+      emit(updated);
       return;
     }
-
-    const updated = localCues.map((c) => {
-      if (op.type === "move" && c.id === op.id) {
-        const delta = op.currentMs - op.anchorMs;
-        const dur = op.origEnd - op.origStart;
-        const start = Math.round(Math.max(0, Math.min(durationMs - dur, op.origStart + delta)));
-        return { ...c, startMs: start, endMs: start + dur };
-      }
-      if (op.type === "resize-left" && c.id === op.id) {
-        return { ...c, startMs: Math.round(Math.max(0, Math.min(op.origEnd - MIN_CUE_MS, op.currentMs))) };
-      }
-      if (op.type === "resize-right" && c.id === op.id) {
-        return { ...c, endMs: Math.round(Math.min(durationMs, Math.max(op.origStart + MIN_CUE_MS, op.currentMs))) };
-      }
-      return c;
+    const updated = localTracks.map((t) => {
+      if (t.deviceName !== op.deviceName) return t;
+      return {
+        ...t,
+        cues: t.cues.map((c) => {
+          if (op.type === "move" && c.id === op.id) {
+            const delta = op.currentMs - op.anchorMs;
+            const dur = op.origEnd - op.origStart;
+            const start = Math.round(Math.max(0, Math.min(durationMs - dur, op.origStart + delta)));
+            return { ...c, startMs: start, endMs: start + dur };
+          }
+          if (op.type === "resize-left" && c.id === op.id) {
+            return { ...c, startMs: Math.round(Math.max(0, Math.min(op.origEnd - MIN_CUE_MS, op.currentMs))) };
+          }
+          if (op.type === "resize-right" && c.id === op.id) {
+            return { ...c, endMs: Math.round(Math.min(durationMs, Math.max(op.origStart + MIN_CUE_MS, op.currentMs))) };
+          }
+          return c;
+        }),
+      };
     });
-    setLocalCues(updated);
+    setLocalTracks(updated);
     emit(updated);
   };
 
-  const toggleDevice = (cueId: string, deviceName: string) => {
-    const updated = localCues.map((c) => {
-      if (c.id !== cueId) return c;
-      const devices = c.devices ?? [];
-      const isOn = devices.some((d) => d.name === deviceName);
-      if (isOn) {
-        return { ...c, devices: devices.filter((d) => d.name !== deviceName) };
-      } else {
-        const defaultEffect = deviceEffects?.[deviceName]?.[0] ?? "STORM_FLASH";
-        return { ...c, devices: [...devices, { name: deviceName, effect: defaultEffect }] };
-      }
-    });
-    setLocalCues(updated);
-    emit(updated);
-  };
-
-  const setDeviceEffect = (cueId: string, deviceName: string, effect: string) => {
-    const updated = localCues.map((c) => {
-      if (c.id !== cueId) return c;
-      return { ...c, devices: (c.devices ?? []).map((d) => d.name === deviceName ? { ...d, effect } : d) };
-    });
-    setLocalCues(updated);
-    emit(updated);
-  };
-
-  const updateCueTime = (cueId: string, field: "start" | "end", valueSec: number) => {
-    if (isNaN(valueSec)) return;
-    const ms = Math.round(valueSec * 1000);
-    const updated = localCues.map((c) => {
-      if (c.id !== cueId) return c;
-      if (field === "start") {
-        return { ...c, startMs: Math.max(0, Math.min(c.endMs - MIN_CUE_MS, ms)) };
-      } else {
-        return { ...c, endMs: Math.min(durationMs, Math.max(c.startMs + MIN_CUE_MS, ms)) };
-      }
-    });
-    setLocalCues(updated);
-    emit(updated);
-  };
-
-  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+  // Track mouse down — fires on each track div
+  const handleTrackMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (disabled || e.button !== 0) return;
     e.preventDefault();
-    const ms = getEventMs(e);
-    const hit = hitTest(ms);
+    const trackEl = e.currentTarget;
+    const deviceName = trackEl.dataset.deviceName!;
+    draggedTrackEl.current = trackEl;
+    const ms = getEventMsFromEl(e.clientX, trackEl, activeTrackWidth);
+    const track = localTracks.find((t) => t.deviceName === deviceName);
+    const hit = track ? hitTest(ms, displayCuesFor(deviceName), activeTrackWidth) : null;
+
     if (!hit) {
-      setSelectedId(null);
-      setDragOp({ type: "new", anchorMs: ms, currentMs: ms });
-      return;
-    }
-    setSelectedId(hit.cue.id);
-    if (hit.type === "handle-left") {
-      setDragOp({ type: "resize-left", id: hit.cue.id, origEnd: hit.cue.endMs, currentMs: ms });
-    } else if (hit.type === "handle-right") {
-      setDragOp({ type: "resize-right", id: hit.cue.id, origStart: hit.cue.startMs, currentMs: ms });
+      setSelectedCue(null);
+      setDragOp({ type: "new", deviceName, anchorMs: ms, currentMs: ms });
     } else {
-      setDragOp({ type: "move", id: hit.cue.id, origStart: hit.cue.startMs, origEnd: hit.cue.endMs, anchorMs: ms, currentMs: ms });
+      setSelectedCue({ deviceName, cueId: hit.cue.id });
+      if (hit.type === "handle-left") {
+        setDragOp({ type: "resize-left", deviceName, id: hit.cue.id, origEnd: hit.cue.endMs, currentMs: ms });
+      } else if (hit.type === "handle-right") {
+        setDragOp({ type: "resize-right", deviceName, id: hit.cue.id, origStart: hit.cue.startMs, currentMs: ms });
+      } else {
+        setDragOp({ type: "move", deviceName, id: hit.cue.id, origStart: hit.cue.startMs, origEnd: hit.cue.endMs, anchorMs: ms, currentMs: ms });
+      }
     }
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const ms = getEventMs(e);
-    if (dragOp.type === "none") {
-      const hit = hitTest(ms);
-      setHoverCursor(!hit ? "crosshair" : hit.type === "body" ? "pointer" : "ew-resize");
-      return;
-    }
-    setDragOp((prev) => {
-      if (prev.type === "none") return prev;
-      return { ...prev, currentMs: ms } as DragOp;
-    });
+  // Container mouse move/up/leave — handle drag completion
+  const handleContainerMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (dragOp.type === "none" || !draggedTrackEl.current) return;
+    const ms = getEventMsFromEl(e.clientX, draggedTrackEl.current, activeTrackWidth);
+    setDragOp((prev) => prev.type === "none" ? prev : { ...prev, currentMs: ms } as DragOp);
   };
 
-  const handleMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (dragOp.type === "none") return;
-    commit({ ...dragOp, currentMs: getEventMs(e) } as DragOp);
+  const handleContainerMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (dragOp.type === "none" || !draggedTrackEl.current) return;
+    const ms = getEventMsFromEl(e.clientX, draggedTrackEl.current, activeTrackWidth);
+    commitDrag({ ...dragOp, currentMs: ms } as DragOp);
     setDragOp({ type: "none" });
+    draggedTrackEl.current = null;
   };
 
-  const handleMouseLeave = () => {
+  const handleContainerMouseLeave = () => {
     if (dragOp.type === "none") return;
-    commit(dragOp);
+    commitDrag(dragOp);
     setDragOp({ type: "none" });
+    draggedTrackEl.current = null;
   };
 
-  const deleteCue = (id: string) => {
-    const updated = localCues.filter((c) => c.id !== id);
-    setLocalCues(updated);
-    setSelectedId(null);
+  const deleteCue = (deviceName: string, cueId: string) => {
+    const updated = localTracks.map((t) =>
+      t.deviceName === deviceName ? { ...t, cues: t.cues.filter((c) => c.id !== cueId) } : t
+    );
+    setLocalTracks(updated);
+    setSelectedCue(null);
     emit(updated);
   };
 
-  const cursor = dragOp.type === "move" ? "grabbing"
+  const removeTrack = (deviceName: string) => {
+    const updated = localTracks.filter((t) => t.deviceName !== deviceName);
+    setLocalTracks(updated);
+    if (selectedCue?.deviceName === deviceName) setSelectedCue(null);
+    emit(updated);
+  };
+
+  const addTrack = (deviceName: string) => {
+    if (!deviceName || localTracks.some((t) => t.deviceName === deviceName)) return;
+    const updated = [...localTracks, { deviceName, cues: [] }];
+    setLocalTracks(updated);
+    emit(updated);
+  };
+
+  const updateCueTime = (deviceName: string, cueId: string, field: "start" | "end", valueSec: number) => {
+    if (isNaN(valueSec)) return;
+    const ms = Math.round(valueSec * 1000);
+    const updated = localTracks.map((t) => {
+      if (t.deviceName !== deviceName) return t;
+      return {
+        ...t,
+        cues: t.cues.map((c) => {
+          if (c.id !== cueId) return c;
+          if (field === "start") return { ...c, startMs: Math.max(0, Math.min(c.endMs - MIN_CUE_MS, ms)) };
+          return { ...c, endMs: Math.min(durationMs, Math.max(c.startMs + MIN_CUE_MS, ms)) };
+        }),
+      };
+    });
+    setLocalTracks(updated);
+    emit(updated);
+  };
+
+  const setCueEffect = (deviceName: string, cueId: string, effect: string) => {
+    const updated = localTracks.map((t) => {
+      if (t.deviceName !== deviceName) return t;
+      return { ...t, cues: t.cues.map((c) => c.id === cueId ? { ...c, effect } : c) };
+    });
+    setLocalTracks(updated);
+    emit(updated);
+  };
+
+  const dragCursor = dragOp.type === "move" ? "grabbing"
     : dragOp.type === "resize-left" || dragOp.type === "resize-right" ? "ew-resize"
     : dragOp.type === "new" ? "crosshair"
-    : hoverCursor;
+    : "crosshair";
 
   const tickIntervalSec = durationMs <= 60000 ? 5 : durationMs <= 150000 ? 10 : 30;
   const ticks: number[] = [];
   for (let t = 0; t <= durationMs / 1000; t += tickIntervalSec) ticks.push(t * 1000);
 
-  const previewCue = dragOp.type === "new" ? {
-    startMs: Math.min(dragOp.anchorMs, dragOp.currentMs),
-    endMs: Math.max(dragOp.anchorMs, dragOp.currentMs),
-  } : null;
+  const unaddedDevices = availableDevices.filter((d) => !localTracks.some((t) => t.deviceName === d));
 
-  const selectedCue = displayCues.find((c) => c.id === selectedId) ?? null;
-  const availableDeviceNames = deviceEffects ? Object.keys(deviceEffects) : [];
+  const selTrack = selectedCue ? localTracks.find((t) => t.deviceName === selectedCue.deviceName) : null;
+  const selCue = selTrack ? displayCuesFor(selectedCue!.deviceName).find((c) => c.id === selectedCue!.cueId) : null;
 
-  // Shared track + cue block renderer
-  const renderTrack = (trackRef: React.RefObject<HTMLDivElement | null>, canvasRef: React.RefObject<HTMLCanvasElement | null>, trackWidth: number, trackHeight: number) => (
-    <>
-      <div
-        className="cue-timeline__track"
-        ref={trackRef}
-        style={{ cursor }}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseLeave}
-      >
-        <canvas className="cue-timeline__canvas" ref={canvasRef} style={{ height: trackHeight }} />
-        {waveformLoading && <div className="cue-timeline__loading">Loading waveform…</div>}
-        <div className="cue-timeline__cues">
-          {previewCue && trackWidth > 0 && (
-            <div
-              className="cue-block cue-block--preview"
-              style={{
-                left: `${(previewCue.startMs / durationMs) * 100}%`,
-                width: `${((previewCue.endMs - previewCue.startMs) / durationMs) * 100}%`,
-              }}
+  const renderDetailPanel = (alwaysShow: boolean) => {
+    if (!selCue || !selectedCue) {
+      return alwaysShow ? <p className="cue-timeline__hint" style={{ marginTop: "0.75rem" }}>Click a cue to edit it</p> : null;
+    }
+    return (
+      <div className="cue-detail-panel">
+        <div className="cue-detail-header">
+          <div className="cue-time-inputs">
+            <input
+              key={`${selectedCue.cueId}-start`}
+              type="number"
+              className="cue-time-input"
+              defaultValue={+(selCue.startMs / 1000).toFixed(2)}
+              step="0.1"
+              min="0"
+              onBlur={(e) => updateCueTime(selectedCue.deviceName, selectedCue.cueId, "start", parseFloat(e.target.value))}
+              onMouseDown={(e) => e.stopPropagation()}
             />
-          )}
-          {displayCues.map((cue) => {
-            const isSelected = cue.id === selectedId;
-            return (
-              <div
-                key={cue.id}
-                className={`cue-block${isSelected ? " cue-block--selected" : ""}`}
-                style={{
-                  left: `${(cue.startMs / durationMs) * 100}%`,
-                  width: `${((cue.endMs - cue.startMs) / durationMs) * 100}%`,
-                }}
-              >
-                <div className="cue-block__handle cue-block__handle--left" />
-                <div className="cue-block__handle cue-block__handle--right" />
-                {isSelected && (
-                  <button
-                    className="cue-block__delete"
-                    onMouseDown={(e) => { e.stopPropagation(); deleteCue(cue.id); }}
-                    title="Delete cue"
-                  >×</button>
-                )}
-              </div>
-            );
-          })}
+            <span className="cue-time-unit">s →</span>
+            <input
+              key={`${selectedCue.cueId}-end`}
+              type="number"
+              className="cue-time-input"
+              defaultValue={+(selCue.endMs / 1000).toFixed(2)}
+              step="0.1"
+              min="0"
+              onBlur={(e) => updateCueTime(selectedCue.deviceName, selectedCue.cueId, "end", parseFloat(e.target.value))}
+              onMouseDown={(e) => e.stopPropagation()}
+            />
+            <span className="cue-time-unit">s</span>
+            <span className="cue-info__dur">({((selCue.endMs - selCue.startMs) / 1000).toFixed(1)}s)</span>
+          </div>
+          <button
+            className="cue-detail-delete"
+            onMouseDown={(e) => { e.stopPropagation(); deleteCue(selectedCue.deviceName, selectedCue.cueId); }}
+          >
+            Delete
+          </button>
+        </div>
+        <div style={{ marginTop: "0.4rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <span className="cue-devices__label">Effect:</span>
+          <select
+            className="cue-effect-select"
+            value={selCue.effect}
+            onChange={(e) => setCueEffect(selectedCue.deviceName, selectedCue.cueId, e.target.value)}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            {allEffects.map((eff) => <option key={eff} value={eff}>{eff}</option>)}
+          </select>
         </div>
       </div>
+    );
+  };
+
+  const renderTrackRows = (isModal: boolean) => {
+    const refs = isModal ? modalCanvasRefs : canvasRefs;
+    const height = isModal ? MODAL_TRACK_HEIGHT : TRACK_HEIGHT;
+    const sr = isModal ? modalSizeRef : sizeRef;
+
+    return (
+      <div
+        className="cue-track-rows"
+        style={{ cursor: dragCursor }}
+        onMouseMove={handleContainerMouseMove}
+        onMouseUp={handleContainerMouseUp}
+        onMouseLeave={handleContainerMouseLeave}
+      >
+        {/* Hidden width sizer — same flex:1 layout as track rows */}
+        <div style={{ display: "flex", position: "absolute", width: "100%", visibility: "hidden", pointerEvents: "none" }}>
+          <div style={{ width: LABEL_WIDTH, flexShrink: 0 }} />
+          <div ref={sr} style={{ flex: 1 }} />
+          <div style={{ width: REMOVE_BTN_WIDTH, flexShrink: 0 }} />
+        </div>
+
+        {localTracks.map((track) => {
+          const displayCues = displayCuesFor(track.deviceName);
+          const previewCue = dragOp.type === "new" && dragOp.deviceName === track.deviceName
+            ? { startMs: Math.min(dragOp.anchorMs, dragOp.currentMs), endMs: Math.max(dragOp.anchorMs, dragOp.currentMs) }
+            : null;
+
+          return (
+            <div key={track.deviceName} className="cue-track-row">
+              <div className="cue-track-label" title={track.deviceName}>{track.deviceName}</div>
+              <div
+                className="cue-track"
+                data-device-name={track.deviceName}
+                onMouseDown={handleTrackMouseDown}
+              >
+                <canvas
+                  className="cue-track__canvas"
+                  style={{ height }}
+                  ref={(el) => {
+                    if (el) refs.current.set(track.deviceName, el);
+                    else refs.current.delete(track.deviceName);
+                  }}
+                />
+                {waveformLoading && <div className="cue-timeline__loading">Loading…</div>}
+                <div className="cue-track__cues">
+                  {previewCue && (
+                    <div
+                      className="cue-block cue-block--preview"
+                      style={{
+                        left: `${(previewCue.startMs / durationMs) * 100}%`,
+                        width: `${((previewCue.endMs - previewCue.startMs) / durationMs) * 100}%`,
+                      }}
+                    />
+                  )}
+                  {displayCues.map((cue) => {
+                    const isSelected = selectedCue?.cueId === cue.id && selectedCue?.deviceName === track.deviceName;
+                    return (
+                      <div
+                        key={cue.id}
+                        className={`cue-block${isSelected ? " cue-block--selected" : ""}`}
+                        style={{
+                          left: `${(cue.startMs / durationMs) * 100}%`,
+                          width: `${((cue.endMs - cue.startMs) / durationMs) * 100}%`,
+                        }}
+                      >
+                        <div className="cue-block__handle cue-block__handle--left" />
+                        <div className="cue-block__handle cue-block__handle--right" />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+              <button
+                className="cue-track-remove"
+                onClick={() => removeTrack(track.deviceName)}
+                title={`Remove ${track.deviceName}`}
+              >×</button>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const renderAxis = () => (
+    <div className="cue-axis-wrapper">
       <div className="cue-timeline__axis">
         {ticks.map((ms) => (
           <div key={ms} className="cue-timeline__tick" style={{ left: `${(ms / durationMs) * 100}%` }}>
@@ -410,108 +527,41 @@ export function CueTimeline({ cues, durationMs, audioSrc, deviceEffects, onChang
           </div>
         ))}
       </div>
-    </>
+    </div>
   );
 
-  // Shared cue detail panel renderer
-  const renderDetailPanel = (alwaysShow: boolean) => {
-    if (!selectedCue) {
-      return alwaysShow
-        ? <p className="cue-timeline__hint" style={{ marginTop: "0.75rem" }}>Click a cue to edit it</p>
-        : null;
-    }
+  const renderAddDevice = () => {
+    if (unaddedDevices.length === 0) return null;
     return (
-      <div className="cue-detail-panel">
-        <div className="cue-detail-header">
-          <div className="cue-time-inputs">
-            <input
-              key={`${selectedCue.id}-start`}
-              type="number"
-              className="cue-time-input"
-              defaultValue={+(selectedCue.startMs / 1000).toFixed(2)}
-              step="0.1"
-              min="0"
-              onBlur={(e) => updateCueTime(selectedCue.id, "start", parseFloat(e.target.value))}
-              onMouseDown={(e) => e.stopPropagation()}
-            />
-            <span className="cue-time-unit">s →</span>
-            <input
-              key={`${selectedCue.id}-end`}
-              type="number"
-              className="cue-time-input"
-              defaultValue={+(selectedCue.endMs / 1000).toFixed(2)}
-              step="0.1"
-              min="0"
-              onBlur={(e) => updateCueTime(selectedCue.id, "end", parseFloat(e.target.value))}
-              onMouseDown={(e) => e.stopPropagation()}
-            />
-            <span className="cue-time-unit">s</span>
-            <span className="cue-info__dur">({((selectedCue.endMs - selectedCue.startMs) / 1000).toFixed(1)}s)</span>
-          </div>
-          <button
-            className="cue-detail-delete"
-            onMouseDown={(e) => { e.stopPropagation(); deleteCue(selectedCue.id); }}
-          >
-            Delete
-          </button>
-        </div>
-        {availableDeviceNames.length > 0 && (
-          <div className="cue-devices">
-            <span className="cue-devices__label">Devices:</span>
-            <div className="cue-device-rows">
-              {availableDeviceNames.map((name) => {
-                const activeDevice = selectedCue.devices?.find((d) => d.name === name);
-                const isActive = !!activeDevice;
-                const effects = deviceEffects?.[name] ?? ["STORM_FLASH"];
-                return (
-                  <div key={name} className="cue-device-row">
-                    <button
-                      className={`cue-device-chip${isActive ? " cue-device-chip--active" : ""}`}
-                      onMouseDown={(e) => e.stopPropagation()}
-                      onClick={() => toggleDevice(selectedCue.id, name)}
-                    >
-                      {name}
-                    </button>
-                    {isActive && (
-                      <select
-                        className="cue-device-effect"
-                        value={activeDevice.effect}
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onChange={(e) => setDeviceEffect(selectedCue.id, name, e.target.value)}
-                      >
-                        {effects.map((eff) => (
-                          <option key={eff} value={eff}>{eff}</option>
-                        ))}
-                      </select>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+      <div className="cue-add-device" style={{ paddingLeft: LABEL_WIDTH }}>
+        <select
+          className="cue-add-device-select"
+          value=""
+          onChange={(e) => { addTrack(e.target.value); e.target.value = ""; }}
+          disabled={disabled}
+        >
+          <option value="" disabled>+ Add device…</option>
+          {unaddedDevices.map((d) => <option key={d} value={d}>{d}</option>)}
+        </select>
       </div>
     );
   };
 
   return (
-    <div className="cue-timeline" ref={containerRef}>
-      {/* Inline timeline */}
+    <div className="cue-timeline">
+      {/* Inline view */}
       <div className="cue-timeline__inline-wrapper">
-        {renderTrack(inlineTrackRef, inlineCanvasRef, inlineTrackWidth, INLINE_HEIGHT)}
-        <button
-          className="cue-timeline__expand-btn"
-          onClick={() => setExpanded(true)}
-          title="Expand editor"
-        >
+        {renderAxis()}
+        {renderTrackRows(false)}
+        {renderAddDevice()}
+        {renderDetailPanel(false)}
+        {localTracks.length === 0 && (
+          <p className="cue-timeline__hint">Add a device above to start placing cues</p>
+        )}
+        <button className="cue-timeline__expand-btn" onClick={() => setExpanded(true)} title="Expand editor">
           ⤢ Expand
         </button>
       </div>
-
-      {localCues.length === 0 && !selectedCue && (
-        <p className="cue-timeline__hint">Click and drag on the timeline to add a cue</p>
-      )}
-      {renderDetailPanel(false)}
 
       {/* Modal */}
       {expanded && (
@@ -525,7 +575,12 @@ export function CueTimeline({ cues, durationMs, audioSrc, deviceEffects, onChang
               <button className="cue-timeline__modal-close" onClick={() => setExpanded(false)}>×</button>
             </div>
             <div className="cue-timeline__modal-body">
-              {renderTrack(modalTrackRef, modalCanvasRef, modalTrackWidth, MODAL_HEIGHT)}
+              {renderAxis()}
+              {renderTrackRows(true)}
+              {renderAddDevice()}
+              {localTracks.length === 0 && (
+                <p className="cue-timeline__hint">Add a device above to start placing cues</p>
+              )}
               {renderDetailPanel(true)}
             </div>
           </div>

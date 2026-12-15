@@ -20,9 +20,15 @@ export interface EventGoveeConfig {
   devices: EventGoveeDeviceAssignment[];
 }
 
-export interface CueDeviceAssignment {
-  name: string;
-  effect: string;  // effect library key, or "STORM_FLASH" for rapid white/black strobe
+export interface CueEntry {
+  startMs: number;
+  endMs: number;
+  effect: string;
+}
+
+export interface DeviceTrack {
+  deviceName: string;
+  cues: CueEntry[];
 }
 
 export interface RuntimeEventConfig {
@@ -32,8 +38,8 @@ export interface RuntimeEventConfig {
   enabled: boolean;
   wled: EventWLEDConfig;
   govee?: EventGoveeConfig;
-  flashCues?: Array<{ startMs: number; endMs: number; devices?: CueDeviceAssignment[] }>;
-  cueOffsetSec?: number;  // global timing offset applied to all cues at playback (+= fires later, -= fires earlier)
+  deviceTracks?: DeviceTrack[];
+  cueOffsetSec?: number;
 }
 
 const DEFAULTS: Record<string, RuntimeEventConfig> = {
@@ -42,14 +48,14 @@ const DEFAULTS: Record<string, RuntimeEventConfig> = {
     durationSec: 60,
     videoSeekTime: null,
     enabled: true,
-    wled: { devices: [{ name: "WLED-Gledopto", effect: "LIGHTING" }] },
+    wled: { devices: [] },
   },
   ERUPTION: {
     volume: 15,
     durationSec: 86,
     videoSeekTime: "30:41",
     enabled: true,
-    wled: { devices: [{ name: "WLED-Gledopto", effect: "RED" }] },
+    wled: { devices: [] },
   },
   TIKI_FINALE: {
     volume: 10,
@@ -66,7 +72,6 @@ const SETTINGS_PATH = path.join(__dirname, "../event-settings.json");
 export function migrateWLED(wled: unknown): EventWLEDConfig {
   if (wled && typeof wled === "object") {
     const w = wled as Record<string, unknown>;
-    // Old format: { deviceNames: string[], effect: string }
     if (Array.isArray(w.deviceNames)) {
       return {
         devices: (w.deviceNames as string[]).map((name) => ({
@@ -82,38 +87,34 @@ export function migrateWLED(wled: unknown): EventWLEDConfig {
   return { devices: [] };
 }
 
-function migrateCueDevices(
-  cues: unknown,
-  wledDevices: Array<{ name: string; effect: string }>,
-  defaultEffect: string,
-): Array<{ startMs: number; endMs: number; devices?: CueDeviceAssignment[] }> | undefined {
-  if (!Array.isArray(cues)) return undefined;
-  return cues.map((cue: unknown) => {
-    const c = cue as Record<string, unknown>;
-    const startMs = typeof c.startMs === "number" ? c.startMs : 0;
-    const endMs = typeof c.endMs === "number" ? c.endMs : 0;
-    if (!Array.isArray(c.devices) || c.devices.length === 0) {
-      return { startMs, endMs };
+function migrateToDeviceTracks(raw: unknown): DeviceTrack[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const first = raw[0] as Record<string, unknown>;
+  // New format: array of objects with deviceName field
+  if (typeof first.deviceName === "string") {
+    return raw as DeviceTrack[];
+  }
+  // Old flashCues format: array of objects with startMs/endMs/devices
+  if (typeof first.startMs === "number") {
+    const trackMap = new Map<string, CueEntry[]>();
+    for (const cue of raw as Array<{ startMs: number; endMs: number; devices?: Array<{ name: string; effect: string }> }>) {
+      if (!cue.devices?.length) continue;
+      for (const d of cue.devices) {
+        if (!trackMap.has(d.name)) trackMap.set(d.name, []);
+        trackMap.get(d.name)!.push({ startMs: cue.startMs, endMs: cue.endMs, effect: d.effect });
+      }
     }
-    if (typeof c.devices[0] === "string") {
-      // Old format: array of device name strings — migrate using event-level effect assignments
-      return {
-        startMs, endMs,
-        devices: (c.devices as string[]).map((name) => ({
-          name,
-          effect: wledDevices.find((d) => d.name === name)?.effect ?? defaultEffect,
-        })),
-      };
-    }
-    return { startMs, endMs, devices: c.devices as CueDeviceAssignment[] };
-  });
+    if (trackMap.size === 0) return undefined;
+    return Array.from(trackMap.entries()).map(([deviceName, cues]) => ({ deviceName, cues }));
+  }
+  return undefined;
 }
 
 let settings: Record<string, RuntimeEventConfig> = structuredClone(DEFAULTS);
 
 try {
   const raw = fs.readFileSync(SETTINGS_PATH, "utf8");
-  const saved = JSON.parse(raw) as Record<string, Partial<RuntimeEventConfig>>;
+  const saved = JSON.parse(raw) as Record<string, Record<string, unknown>>;
   for (const [type, defaults] of Object.entries(DEFAULTS)) {
     const savedType = (saved[type] ?? {}) as Record<string, unknown>;
     const wledConfig = migrateWLED(savedType.wled ?? defaults.wled);
@@ -121,12 +122,8 @@ try {
       ...defaults,
       ...savedType,
       wled: wledConfig,
-      flashCues: migrateCueDevices(
-        savedType.flashCues ?? defaults.flashCues,
-        wledConfig.devices,
-        type === "STORM" ? "STORM_FLASH" : "RED",
-      ),
-    };
+      deviceTracks: migrateToDeviceTracks(savedType.deviceTracks ?? savedType.flashCues),
+    } as RuntimeEventConfig;
   }
 } catch {
   // File doesn't exist yet — use defaults

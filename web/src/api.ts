@@ -192,7 +192,7 @@ export interface RuntimeEventConfig {
   enabled: boolean;
   wled: EventWLEDConfig;
   govee?: EventGoveeConfig;
-  flashCues?: Array<{ startMs: number; endMs: number; devices?: Array<{ name: string; effect: string }> }>;
+  deviceTracks?: Array<{ deviceName: string; cues: Array<{ startMs: number; endMs: number; effect: string }> }>;
   cueOffsetSec?: number;
 }
 
