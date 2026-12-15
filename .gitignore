@@ -9,3 +9,5 @@ web-dist-old/
 event-settings.json
 wled-devices.json
 web/.env.development.local
+NEW-PI-SETUP.md
+AUDIO-DRIVER-PLAN.md

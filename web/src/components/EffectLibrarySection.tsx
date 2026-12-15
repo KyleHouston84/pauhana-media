@@ -23,6 +23,12 @@ export function EffectLibrarySection({ devices }: EffectLibrarySectionProps) {
   const [editSaving, setEditSaving] = useState(false);
   const [message, setMessage] = useState("");
 
+  // JSON editor state
+  const [jsonEditName, setJsonEditName] = useState<string | null>(null);
+  const [jsonText, setJsonText] = useState("");
+  const [jsonError, setJsonError] = useState("");
+  const [jsonSaving, setJsonSaving] = useState(false);
+
   const showMessage = (msg: string) => {
     setMessage(msg);
     setTimeout(() => setMessage(""), 3000);
@@ -45,6 +51,19 @@ export function EffectLibrarySection({ devices }: EffectLibrarySectionProps) {
       setCaptureIp(devices[0].ip);
     }
   }, [devices]);
+
+  // Lock scroll and handle Escape when JSON modal is open
+  useEffect(() => {
+    document.body.style.overflow = jsonEditName ? "hidden" : "";
+    return () => { document.body.style.overflow = ""; };
+  }, [jsonEditName]);
+
+  useEffect(() => {
+    if (!jsonEditName) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setJsonEditName(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [jsonEditName]);
 
   const handleCapture = async () => {
     if (!captureName.trim() || !captureIp) return;
@@ -101,6 +120,43 @@ export function EffectLibrarySection({ devices }: EffectLibrarySectionProps) {
       });
     } catch {
       showMessage("Failed to delete effect");
+    }
+  };
+
+  const openJsonEditor = (effect: StoredEffect) => {
+    setJsonText(JSON.stringify(effect.state, null, 2));
+    setJsonError("");
+    setJsonEditName(effect.name);
+  };
+
+  const handleJsonChange = (value: string) => {
+    setJsonText(value);
+    try {
+      JSON.parse(value);
+      setJsonError("");
+    } catch (e) {
+      setJsonError(String(e));
+    }
+  };
+
+  const handleJsonSave = async () => {
+    if (!jsonEditName || jsonError) return;
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    setJsonSaving(true);
+    try {
+      const { effect } = await updateEffectInLibrary(jsonEditName, { state: parsed });
+      setEffects((prev) => ({ ...prev, [effect.name]: effect }));
+      setJsonEditName(null);
+      showMessage(`State updated for "${effect.name}"`);
+    } catch {
+      showMessage("Failed to save JSON state");
+    } finally {
+      setJsonSaving(false);
     }
   };
 
@@ -164,9 +220,16 @@ export function EffectLibrarySection({ devices }: EffectLibrarySectionProps) {
                   </div>
                   <div className="effect-item-actions">
                     <button
+                      onClick={() => openJsonEditor(effect)}
+                      className="logs-button btn-icon"
+                      title="Edit state JSON"
+                    >
+                      {"{ }"}
+                    </button>
+                    <button
                       onClick={() => startEdit(effect)}
                       className="logs-button btn-icon"
-                      title="Edit effect"
+                      title="Rename / re-capture"
                     >
                       ✏️
                     </button>
@@ -224,6 +287,46 @@ export function EffectLibrarySection({ devices }: EffectLibrarySectionProps) {
       </div>
 
       {message && <div className="warning-message">{message}</div>}
+
+      {/* JSON editor modal */}
+      {jsonEditName && (
+        <div
+          className="effect-json-overlay"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setJsonEditName(null); }}
+        >
+          <div className="effect-json-modal">
+            <div className="effect-json-header">
+              <span className="effect-json-title">Edit State JSON — {jsonEditName}</span>
+              <button className="effect-json-close" onClick={() => setJsonEditName(null)}>×</button>
+            </div>
+            <div className="effect-json-body">
+              <textarea
+                className={`effect-json-textarea${jsonError ? " effect-json-textarea--error" : ""}`}
+                value={jsonText}
+                onChange={(e) => handleJsonChange(e.target.value)}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+              />
+              {jsonError && (
+                <div className="effect-json-error">{jsonError}</div>
+              )}
+            </div>
+            <div className="effect-json-footer">
+              <button
+                className="logs-button"
+                onClick={handleJsonSave}
+                disabled={!!jsonError || jsonSaving}
+              >
+                {jsonSaving ? "Saving…" : "Save"}
+              </button>
+              <button className="logs-button" onClick={() => setJsonEditName(null)} disabled={jsonSaving}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -523,12 +523,16 @@ app.post("/effects", async (req: Request, res: Response): Promise<void> => {
 
 app.patch("/effects/:name", async (req: Request, res: Response): Promise<void> => {
   const oldName = req.params.name as string;
-  const { name, ip } = req.body as { name?: string; ip?: string };
-  if (!name && !ip) {
-    res.status(400).json({ ok: false, message: "Provide 'name' to rename or 'ip' to re-capture (or both)" });
+  const { name, ip, state } = req.body as { name?: string; ip?: string; state?: Record<string, unknown> };
+  if (!name && !ip && !state) {
+    res.status(400).json({ ok: false, message: "Provide 'name' to rename, 'ip' to re-capture, or 'state' to update JSON directly" });
     return;
   }
-  let newState: Record<string, unknown> | undefined;
+  if (state !== undefined && (typeof state !== "object" || Array.isArray(state))) {
+    res.status(400).json({ ok: false, message: "'state' must be a JSON object" });
+    return;
+  }
+  let newState: Record<string, unknown> | undefined = state;
   if (ip) {
     try {
       const response = await fetch(`http://${ip}/json/state`, { signal: AbortSignal.timeout(3000) });

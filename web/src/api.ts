@@ -328,7 +328,7 @@ export async function captureDeviceEffect(ip: string, name: string): Promise<{ o
 
 export async function updateEffectInLibrary(
   oldName: string,
-  updates: { name?: string; ip?: string },
+  updates: { name?: string; ip?: string; state?: Record<string, unknown> },
 ): Promise<{ ok: boolean; effect: StoredEffect }> {
   const response = await fetch(`${API_BASE}/effects/${encodeURIComponent(oldName)}`, {
     method: 'PATCH',
