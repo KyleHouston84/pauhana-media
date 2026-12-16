@@ -143,7 +143,7 @@ export class PauHanaWLED {
             ? (getEffect(assignment.effect)?.state ?? STORM_FLASH)
             : STORM_FLASH
         ) as unknown as WLEDState;
-        return this.sendJSON(device, effectState);
+        return this.sendJSON(device, { ...effectState, transition: 0 });
       }),
     );
     console.log("WLED Storm triggered!");
@@ -240,7 +240,7 @@ export class PauHanaWLED {
         if (Date.now() >= deadline) break;
 
         const effectState = (getEffect(cue.effect)?.state ?? RED) as unknown as WLEDState;
-        await this.sendJSON(device, effectState, 500);
+        await this.sendJSON(device, { ...effectState, transition: 0 }, 500);
 
         const cueDeadline = Math.min(startTime + cue.endMs, deadline);
         const rem = cueDeadline - Date.now();
@@ -264,7 +264,7 @@ export class PauHanaWLED {
       const device = this.zones.volcano.find((d) => d.name === assignment.name);
       if (!device) continue;
       const effectState = (getEffect(assignment.effect)?.state ?? RED) as unknown as WLEDState;
-      await this.sendJSON(device, effectState);
+      await this.sendJSON(device, { ...effectState, transition: 0 });
     }
     console.log("WLED Volcano glow triggered!");
   }

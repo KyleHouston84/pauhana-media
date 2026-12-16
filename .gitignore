@@ -11,3 +11,5 @@ wled-devices.json
 web/.env.development.local
 NEW-PI-SETUP.md
 AUDIO-DRIVER-PLAN.md
+EFFECT-SIMULATOR-PLAN.md
+BACKUP-RESTORE-PLAN.md
